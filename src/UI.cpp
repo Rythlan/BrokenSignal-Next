@@ -179,7 +179,7 @@ void drawHeader()
 
     String name;
     if (currentTrack >= 0 && currentTrack < (int)items.size())
-        name = shortName(items[currentTrack].path, 18);
+        name = shortName(items[currentTrack].path, 22);
     else if (viewFolder == "__RECENT__")
         name = "RECENT";
     else if (viewFolder != "/Music")

@@ -441,8 +441,8 @@ void loadRecentView()
         if (dot > 0)
             n = n.substring(0, dot);
         n.replace('_', ' ');
-        if ((int)n.length() > 19)
-            n = n.substring(0, 18) + ">";
+        if ((int)n.length() > 24)
+            n = n.substring(0, 23) + ">";
         bi.label = n;
         items.push_back(bi);
     }
