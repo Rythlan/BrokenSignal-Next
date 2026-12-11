@@ -624,7 +624,11 @@ void handleOverlayInput(Keyboard_Class::KeysState &ks)
             if (radioSelected == radioPlaying && radioIsPlaying)
                 stopRadioStream();
             for (int i = radioSelected; i < radioCount - 1; i++)
+            {
                 radioList[i] = radioList[i + 1];
+                if (radioPlaying > i)
+                    radioPlaying--;
+            }
             radioCount--;
             if (radioPlaying >= radioCount)
                 radioPlaying = -1;

@@ -1699,8 +1699,8 @@ void drawDebug()
     auto &D = M5Cardputer.Display;
     drawOverlayFrame("DEBUG");
 
-    const int y0 = 30;
-    const int rowH = 14;
+    const int y0 = 28;
+    const int rowH = 13;
     auto row = [&](int i, const char *label, const String &val)
     {
         int y = y0 + i * rowH;
@@ -1768,7 +1768,7 @@ void drawDebug()
 
     D.setTextDatum(middle_center);
     D.setTextColor(T->textDim);
-    D.drawString("d=close", SCREEN_W / 2, SCREEN_H - 8, 1);
+    D.drawString("d=close", SCREEN_W / 2, SCREEN_H - 11, 1);
 }
 
 void toggleDebug()

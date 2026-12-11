@@ -198,7 +198,17 @@ void startTrack(int idx)
         if (m4aSrc->open(path.c_str()))
         {
             m4aSrc->loadSampleSizes();
-            aac->begin(m4aSrc, output);
+            if (!aac->begin(m4aSrc, output))
+            {
+                delete m4aSrc;
+                m4aSrc = nullptr;
+                delete aac;
+                aac = nullptr;
+                isPlaying = false;
+                showHdrMsg("TRACK ERROR");
+                drawAll();
+                return;
+            }
         }
         else
         {
@@ -224,7 +234,13 @@ void startTrack(int idx)
         fileSrc = new AudioFileSourceSD(path.c_str());
         id3Src = new AudioFileSourceID3(fileSrc);
         mp3 = new AudioGeneratorMP3();
-        mp3->begin(id3Src, output);
+        if (!mp3->begin(id3Src, output))
+        {
+            stopAudio();
+            showHdrMsg("TRACK ERROR");
+            drawAll();
+            return;
+        }
     }
 
     isPlaying = true;
