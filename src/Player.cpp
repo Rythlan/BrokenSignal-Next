@@ -12,8 +12,9 @@ unsigned long readM4ADuration(const char *path)
 
     auto r32 = [&]() -> uint32_t
     {
-        uint8_t b[4];
-        f.read(b, 4);
+        uint8_t b[4] = {0, 0, 0, 0};
+        if (f.read(b, 4) != 4)
+            return 0;
         return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
     };
     auto fcc = [](char a, char b, char c, char d) -> uint32_t
@@ -112,8 +113,12 @@ unsigned long readMP3Duration(const char *path, size_t fileSize)
         return 0;
 
     uint32_t audioStart = 0;
-    uint8_t hdr[10];
-    f.read(hdr, 10);
+    uint8_t hdr[10] = {0};
+    if (f.read(hdr, 10) != 10)
+    {
+        f.close();
+        return 0;
+    }
     if (hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3')
     {
         uint32_t id3Size = ((uint32_t)(hdr[6] & 0x7F) << 21) | ((uint32_t)(hdr[7] & 0x7F) << 14) |
@@ -122,10 +127,12 @@ unsigned long readMP3Duration(const char *path, size_t fileSize)
     }
 
     f.seek(audioStart);
-    uint8_t b[4];
-    f.read(b, 4);
+    uint8_t b[4] = {0, 0, 0, 0};
+    int got = f.read(b, 4);
     f.close();
 
+    if (got != 4)
+        return 0;
     if (b[0] != 0xFF || (b[1] & 0xE0) != 0xE0)
         return 0;
 
