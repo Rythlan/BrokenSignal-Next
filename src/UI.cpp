@@ -143,7 +143,7 @@ void toggleShuffle()
 
 void setTheme(uint8_t idx)
 {
-    if (idx >= 5)
+    if (idx >= THEME_COUNT)
         return;
     themeIdx = idx;
     T = THEMES[idx];

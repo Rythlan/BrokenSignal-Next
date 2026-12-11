@@ -77,4 +77,18 @@ static const Theme T_ASH = {
     rgb(30, 30, 30),    // selRow
     "ASH"};
 
-static const Theme *THEMES[5] = {&T_NEON, &T_TERM, &T_CORP, &T_MIAMI, &T_ASH};
+static const Theme T_SYNTH = {
+    rgb(4, 2, 16),      // bg
+    rgb(10, 4, 28),     // hdrBg
+    rgb(255, 0, 60),    // accent1
+    rgb(0, 255, 231),   // accent2
+    rgb(255, 238, 0),   // accent3
+    rgb(235, 235, 255), // textBright
+    rgb(120, 90, 200),  // textMid
+    rgb(48, 30, 90),    // textDim
+    rgb(14, 6, 36),     // barBg
+    rgb(26, 10, 52),    // selRow
+    "SYNTHWAVE"};
+
+#define THEME_COUNT 6
+static const Theme *THEMES[THEME_COUNT] = {&T_NEON, &T_TERM, &T_CORP, &T_MIAMI, &T_ASH, &T_SYNTH};
