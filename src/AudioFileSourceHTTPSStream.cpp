@@ -8,6 +8,8 @@ AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream()
     saveURL[0] = 0;
     client = nullptr;
     isSecure = false;
+    icyMetaInt = 0;
+    metaPos = 0;
 }
 
 AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream(const char *url)
@@ -16,6 +18,8 @@ AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream(const char *url)
     reconnectTries = 0;
     client = nullptr;
     isSecure = false;
+    icyMetaInt = 0;
+    metaPos = 0;
     open(url);
 }
 
@@ -66,6 +70,18 @@ bool AudioFileSourceHTTPSStream::open(const char *url)
         return false;
     }
     size = http.getSize();
+
+    // Some servers inject ICY metadata despite "Icy-MetaData: 0".
+    // Strip the blocks; no icy-metaint header = no-op.
+    icyMetaInt = 0;
+    metaPos = 0;
+    if (http.hasHeader("icy-metaint"))
+    {
+        long mi = http.header("icy-metaint").toInt();
+        if (mi > 0)
+            icyMetaInt = (int)mi;
+    }
+
     strncpy(saveURL, url, sizeof(saveURL));
     saveURL[sizeof(saveURL) - 1] = 0;
     return true;
@@ -137,6 +153,44 @@ retry:
         len = size - pos;
     }
 
+    // Skip ICY metadata blocks; metaPos = audio bytes since last block.
+    if (icyMetaInt > 0)
+    {
+        while (metaPos >= icyMetaInt && len > 0)
+        {
+            // 1-byte length, then length*16 metadata bytes
+            uint8_t mlen = 0;
+            int t0 = millis();
+            while (stream->available() <= 0 && (millis() - t0) < 500)
+                delay(1);
+            if (stream->available() <= 0)
+                break; // stalled; resume next call
+            stream->read(&mlen, 1);
+            metaPos = 1;
+            uint32_t mbytes = (uint32_t)mlen * 16;
+            while (mbytes > 0)
+            {
+                int chunk = stream->available();
+                if (chunk <= 0)
+                    break;
+                uint32_t take = ((uint32_t)chunk < mbytes) ? (uint32_t)chunk : mbytes;
+                stream->read(nullptr, take);
+                mbytes -= take;
+                metaPos += (int)take;
+            }
+            if (mbytes > 0)
+                break;
+            metaPos = 0;
+            len--;
+            pos++;
+        }
+        // Never read past the next block boundary
+        if (len > (uint32_t)(icyMetaInt - metaPos))
+            len = (uint32_t)(icyMetaInt - metaPos);
+        if (len == 0)
+            return 0;
+    }
+
     if (!nonBlock)
     {
         int start = millis();
@@ -159,6 +213,7 @@ retry:
 
     int read = stream->read(reinterpret_cast<uint8_t *>(data), len);
     pos += read;
+    metaPos += read;
     return read;
 }
 
