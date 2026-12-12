@@ -59,9 +59,26 @@ void setup()
   drawAll();
 }
 
+static void updateIdleCpu()
+{
+  bool idle = !screenOn && !isPlaying && !radioIsPlaying &&
+              WiFi.getMode() == WIFI_OFF;
+  uint32_t cur = getCpuFrequencyMhz();
+  if (idle)
+  {
+    if (cur > 80)
+      setCpuFrequencyMhz(80);
+  }
+  else if (cur < 240)
+  {
+    setCpuFrequencyMhz(240);
+  }
+}
+
 void loop()
 {
   M5Cardputer.update();
+  updateIdleCpu();
 
   if (webRadioMode)
     pumpRadioAudio();

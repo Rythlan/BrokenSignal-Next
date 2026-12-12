@@ -187,6 +187,12 @@ void startTrack(int idx)
     if (idx < 0 || idx >= (int)items.size() || items[idx].isFolder)
         return;
 
+    if (WiFi.getMode() != WIFI_OFF)
+    {
+        WiFi.mode(WIFI_OFF);
+        wifiConnected = false;
+    }
+
     currentTrack = idx;
     selectedItem = idx;
     trackStartMs = millis();

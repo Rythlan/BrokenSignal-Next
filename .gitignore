@@ -1,2 +1,4 @@
 .pio
 .vscode/*
+compile_commands.json
+.cache/

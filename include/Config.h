@@ -38,5 +38,5 @@
 
 // Settings (persisted in settings.cfg)
 #define SEEK_SECONDS_DEFAULT 10
-#define SCREEN_BRIGHTNESS_DEFAULT 128
+#define SCREEN_BRIGHTNESS_DEFAULT 200
 #define AUTO_SCREEN_OFF_DEFAULT 0

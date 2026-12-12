@@ -829,6 +829,51 @@ void drawStatus()
         }
     }
 
+    else if (themeIdx == 5)
+    {
+        const int BAR_X = 72, BAR_W = 120, BAR_H = 6;
+        const int BAR_Y = (STATUS_H - BAR_H) / 2;
+
+        statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->accent2);
+
+        statusCanvas.setTextDatum(middle_left);
+        statusCanvas.setTextColor(T->accent2);
+        statusCanvas.drawString(formatTime(elapsed), 4, STATUS_H / 2, 1);
+        statusCanvas.setTextColor(T->textDim);
+        statusCanvas.drawString(formatTime(trackDurationMs), 40, STATUS_H / 2, 1);
+
+        statusCanvas.fillRect(BAR_X, BAR_Y, BAR_W, BAR_H, T->barBg);
+
+        int fill = (int)(BAR_W * prog);
+        if (fill > 0)
+        {
+            uint16_t c1 = T->accent1, c2 = T->accent2;
+            int r1 = (c1 >> 11) & 0x1F, g1 = (c1 >> 5) & 0x3F, b1 = c1 & 0x1F;
+            int r2 = (c2 >> 11) & 0x1F, g2 = (c2 >> 5) & 0x3F, b2 = c2 & 0x1F;
+            for (int i = 0; i < fill; i++)
+            {
+                int t = (i << 8) / BAR_W;
+                uint16_t col = (((r1 + ((r2 - r1) * t >> 8)) & 0x1F) << 11) |
+                               (((g1 + ((g2 - g1) * t >> 8)) & 0x3F) << 5) |
+                               ((b1 + ((b2 - b1) * t >> 8)) & 0x1F);
+                statusCanvas.drawFastVLine(BAR_X + i, BAR_Y, BAR_H, col);
+            }
+        }
+
+        char vbuf[8];
+        snprintf(vbuf, sizeof(vbuf), "VOL %d", volPct);
+        statusCanvas.setTextColor(T->accent3);
+        statusCanvas.setTextDatum(middle_right);
+        statusCanvas.drawString(vbuf, SCREEN_W - 2, 5, 1);
+        if (batteryLevel >= 0)
+        {
+            char bbuf[8];
+            snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
+            statusCanvas.setTextColor(T->textMid);
+            statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
+        }
+    }
+
     statusCanvas.pushSprite(0, STATUS_Y);
 }
 
@@ -1713,7 +1758,7 @@ void drawDebug()
     };
 
     String mode = webRadioMode ? "RADIO" : "MUSIC";
-    row(0, "MODE", mode + "  T" + String(themeIdx));
+    row(0, "MODE", mode + " T" + String(themeIdx) + " " + String(getCpuFrequencyMhz()) + "M");
 
     uint32_t freeH = ESP.getFreeHeap();
     uint32_t minH = ESP.getMinFreeHeap();
