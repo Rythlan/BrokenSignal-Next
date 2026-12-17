@@ -46,6 +46,7 @@ bool AudioFileSourceHTTPSStream::open(const char *url) {
 
   http.begin(*client, url);
   http.setReuse(true);
+  http.useHTTP10(true);
   http.setTimeout(5000);
 
   http.addHeader("Icy-MetaData", "0");
