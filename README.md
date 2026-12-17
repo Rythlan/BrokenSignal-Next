@@ -4,7 +4,7 @@ An audio player and web radio for the **Cardputer ADV**.
 
 This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into a organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, and more stable AAC radio stream playback.
 
-> ⚠️ **Status:** Fully operational work-in-progress. All features work as intended, with plans to add more features over time.
+> ⚠️ **Status:** Stable release. All features work as intended; future changes will be small and focused on stability.
 
 <img src="./images/BS-NEXT.jpg" width="400" alt="Screenshot">
 
@@ -26,7 +26,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 - **Web radio streaming**: Press `W` to jump to radio mode and stream your favorite web stations (MP3/AAC) over WiFi.
 - **Folder navigation**: Browse nested directories under `/Music/` with lazy-loading directory scans to ensure quick startups.
 - **Large folder support**: Automatically paginates folders containing over 200 tracks into pages of 25.
-- **Five visual themes**: Switch themes instantly using keys `1` to `5`, applying cohesive styling to both the media player and radio UI.
+- **Six visual themes**: Switch themes instantly using keys `1` to `6`, applying cohesive styling to both the media player and radio UI.
 - **Repeat modes**: Toggle between off, repeat one, or repeat all.
 - **Shuffle**: Play back tracks in random order.
 - **Recent tracks**: A virtual playlist showing the 10 most recently played tracks.
@@ -44,6 +44,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `3` | Corpo Chrome | Gold + chrome on dark slate |
 | `4` | Miami Vice | Hot pink + turquoise on dark navy |
 | `5` | Ash | Monochrome white-on-black |
+| `6` | Synthwave | Hot pink + electric cyan on deep purple |
 
 ---
 
@@ -68,7 +69,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `M` | Settings menu |
 | `D` | Debug overlay |
 | `H` | Help overlay |
-| `1`–`5` | Switch theme |
+| `1`–`6` | Switch theme |
 
 ### Web radio
 
@@ -87,7 +88,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `D` | Debug overlay |
 | `O` | Screen on / off |
 | `H` | Help overlay |
-| `1`–`5` | Switch theme |
+| `1`–`6` | Switch theme |
 
 ### WiFi overlay
 
@@ -212,7 +213,7 @@ Supports HTTP and HTTPS streams with MP3 and AAC decoding. A custom stream wrapp
 
 ### Stability Tweaks
 
-- **ICY Metadata Filtering**: An `Icy-MetaData: 0` header is sent with outgoing web requests to prevent decoder desynchronization and pops caused by inline song titles.
+- **ICY Metadata Stripping**: An `Icy-MetaData: 0` header is sent with outgoing web requests, and when a server still injects metadata (`icy-metaint`), the wrapper strips those blocks so the decoder only sees audio. Stations without metadata are unaffected.
 - **Graceful Reconnects**: If the network buffer empties temporarily, the wrapper returns 0 instead of immediately closing and reopening the TCP connection. This minimizes reconnect loops, reducing screen freezes and stuttering.
 - **Proactive Buffering**: The `radioBuf->loop()` function runs inside the `pumpRadioAudio()` iteration to keep the RAM buffer filled in the background, separating network speeds from audio decoding routines and keeping the UI snappy.
 - **5-Second Connection Timeout**: Unresponsive radio streams time out after 5 seconds instead of locking up the system indefinitely.
@@ -226,7 +227,7 @@ Some web radio stations serve AAC streams without defining the proper file exten
 ## Technical Notes
 
 - **M4A Playback**: The player utilizes a custom MP4 container demuxer (`AudioFileSourceM4A`) that parses the `moov` atom tree, extracts sample tables, and feeds audio frames with pre-pended ADTS headers directly to `AudioGeneratorAAC`. File durations are calculated starting from the end of the file to bypass long, sequential FAT chain walks over large `mdat` data blocks.
-- **Custom HTTPS Stream**: `AudioFileSourceHTTPSStream` extends the standard `AudioFileSource` to support dynamic client allocation, ICY metadata filtering, and optimized reconnection behavior. It replaces the stock HTTP stream wrapper to provide uniform stability fixes.
+- **Custom HTTPS Stream**: `AudioFileSourceHTTPSStream` extends the standard `AudioFileSource` to support dynamic client allocation, ICY metadata stripping, and optimized reconnection behavior. It replaces the stock HTTP stream wrapper to provide uniform stability fixes.
 
 ---
 
