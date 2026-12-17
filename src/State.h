@@ -1,19 +1,19 @@
 #pragma once
-#include <Arduino.h>
-#include <SD.h>
-#include <vector>
-#include <WiFi.h>
-#include <M5Cardputer.h>
-#include <AudioGeneratorMP3.h>
-#include <AudioGeneratorAAC.h>
-#include <AudioFileSourceSD.h>
-#include <AudioFileSourceID3.h>
-#include <AudioFileSourceHTTPStream.h>
-#include <AudioFileSourceBuffer.h>
-#include "Config.h"
-#include "Types.h"
-#include "Themes.h"
 #include "AudioCodecs.h"
+#include "Config.h"
+#include "Themes.h"
+#include "Types.h"
+#include <Arduino.h>
+#include <AudioFileSourceBuffer.h>
+#include <AudioFileSourceHTTPStream.h>
+#include <AudioFileSourceID3.h>
+#include <AudioFileSourceSD.h>
+#include <AudioGeneratorAAC.h>
+#include <AudioGeneratorMP3.h>
+#include <M5Cardputer.h>
+#include <SD.h>
+#include <WiFi.h>
+#include <vector>
 
 extern AudioGeneratorMP3 *mp3;
 extern AudioGeneratorAAC *aac;
@@ -92,10 +92,11 @@ extern uint8_t themeIdx;
 extern const Theme *T;
 
 // User settings (persisted)
-extern uint8_t seekSeconds;       // seek step in seconds (music mode)
-extern bool wifiPowerSave;        // WiFi modem sleep for battery
-extern uint8_t screenBrightness;  // display brightness 0..255
-extern uint16_t autoScreenOffSec; // 0 = off, else idle seconds before screen off
+extern uint8_t seekSeconds;      // seek step in seconds (music mode)
+extern bool wifiPowerSave;       // WiFi modem sleep for battery
+extern uint8_t screenBrightness; // display brightness 0..255
+extern uint16_t
+    autoScreenOffSec; // 0 = off, else idle seconds before screen off
 extern unsigned long lastActivityMs;
 extern bool settingsMenuVisible;
 extern int settingsSel;

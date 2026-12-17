@@ -1,251 +1,215 @@
 #include "AudioFileSourceHTTPSStream.h"
 
-AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream()
-{
-    pos = 0;
-    reconnectTries = 0;
-    reconnectDelayMs = 0;
-    saveURL[0] = 0;
-    client = nullptr;
-    isSecure = false;
-    icyMetaInt = 0;
-    metaPos = 0;
+AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream() {
+  pos = 0;
+  reconnectTries = 0;
+  reconnectDelayMs = 0;
+  saveURL[0] = 0;
+  client = nullptr;
+  isSecure = false;
+  icyMetaInt = 0;
+  metaPos = 0;
 }
 
-AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream(const char *url)
-{
-    saveURL[0] = 0;
-    reconnectTries = 0;
-    client = nullptr;
-    isSecure = false;
-    icyMetaInt = 0;
-    metaPos = 0;
-    open(url);
+AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream(const char *url) {
+  saveURL[0] = 0;
+  reconnectTries = 0;
+  client = nullptr;
+  isSecure = false;
+  icyMetaInt = 0;
+  metaPos = 0;
+  open(url);
 }
 
-bool AudioFileSourceHTTPSStream::open(const char *url)
-{
-    pos = 0;
+bool AudioFileSourceHTTPSStream::open(const char *url) {
+  pos = 0;
 
-    // Clean up previous client if reconnecting
-    if (client)
-    {
-        client->stop();
-        delete client;
-        client = nullptr;
-    }
+  // Clean up previous client if reconnecting
+  if (client) {
+    client->stop();
+    delete client;
+    client = nullptr;
+  }
 
-    isSecure = (strncmp(url, "https://", 8) == 0);
+  isSecure = (strncmp(url, "https://", 8) == 0);
 
-    // DYNAMIC CLIENT ALLOCATION
-    if (isSecure)
-    {
-        WiFiClientSecure *secureClient = new WiFiClientSecure();
-        secureClient->setInsecure(); // Bypass SSL cert validation for radios
-        client = secureClient;
-    }
-    else
-    {
-        client = new WiFiClient();
-    }
+  // DYNAMIC CLIENT ALLOCATION
+  if (isSecure) {
+    WiFiClientSecure *secureClient = new WiFiClientSecure();
+    secureClient->setInsecure(); // Bypass SSL cert validation for radios
+    client = secureClient;
+  } else {
+    client = new WiFiClient();
+  }
 
-    http.begin(*client, url);
-    http.setReuse(true);
-    http.setTimeout(5000);
+  http.begin(*client, url);
+  http.setReuse(true);
+  http.setTimeout(5000);
 
-    http.addHeader("Icy-MetaData", "0");
-    http.addHeader("User-Agent", "VLC/3.0.16 LibVLC/3.0.16");
+  http.addHeader("Icy-MetaData", "0");
+  http.addHeader("User-Agent", "VLC/3.0.16 LibVLC/3.0.16");
 
 #ifndef ESP32
-    http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
 #endif
 
-    int code = http.GET();
-    if (code != HTTP_CODE_OK && code != HTTP_CODE_MOVED_PERMANENTLY && code != HTTP_CODE_FOUND)
-    {
-        http.end();
-        delete client;
-        client = nullptr;
-        cb.st(STATUS_HTTPFAIL, "Can't open request");
-        return false;
-    }
-    size = http.getSize();
-
-    // Some servers inject ICY metadata despite "Icy-MetaData: 0".
-    // Strip the blocks; no icy-metaint header = no-op.
-    icyMetaInt = 0;
-    metaPos = 0;
-    if (http.hasHeader("icy-metaint"))
-    {
-        long mi = http.header("icy-metaint").toInt();
-        if (mi > 0)
-            icyMetaInt = (int)mi;
-    }
-
-    strncpy(saveURL, url, sizeof(saveURL));
-    saveURL[sizeof(saveURL) - 1] = 0;
-    return true;
-}
-
-AudioFileSourceHTTPSStream::~AudioFileSourceHTTPSStream()
-{
+  int code = http.GET();
+  if (code != HTTP_CODE_OK && code != HTTP_CODE_MOVED_PERMANENTLY &&
+      code != HTTP_CODE_FOUND) {
     http.end();
-    if (client)
-    {
-        delete client;
-        client = nullptr;
-    }
+    delete client;
+    client = nullptr;
+    cb.st(STATUS_HTTPFAIL, "Can't open request");
+    return false;
+  }
+  size = http.getSize();
+
+  // Some servers inject ICY metadata despite "Icy-MetaData: 0".
+  // Strip the blocks; no icy-metaint header = no-op.
+  icyMetaInt = 0;
+  metaPos = 0;
+  if (http.hasHeader("icy-metaint")) {
+    long mi = http.header("icy-metaint").toInt();
+    if (mi > 0)
+      icyMetaInt = (int)mi;
+  }
+
+  strncpy(saveURL, url, sizeof(saveURL));
+  saveURL[sizeof(saveURL) - 1] = 0;
+  return true;
 }
 
-uint32_t AudioFileSourceHTTPSStream::read(void *data, uint32_t len)
-{
-    if (data == NULL)
-        return 0;
-    return readInternal(data, len, false);
+AudioFileSourceHTTPSStream::~AudioFileSourceHTTPSStream() {
+  http.end();
+  if (client) {
+    delete client;
+    client = nullptr;
+  }
 }
 
-uint32_t AudioFileSourceHTTPSStream::readNonBlock(void *data, uint32_t len)
-{
-    if (data == NULL)
-        return 0;
-    return readInternal(data, len, true);
+uint32_t AudioFileSourceHTTPSStream::read(void *data, uint32_t len) {
+  if (data == NULL)
+    return 0;
+  return readInternal(data, len, false);
 }
 
-uint32_t AudioFileSourceHTTPSStream::readInternal(void *data, uint32_t len, bool nonBlock)
-{
+uint32_t AudioFileSourceHTTPSStream::readNonBlock(void *data, uint32_t len) {
+  if (data == NULL)
+    return 0;
+  return readInternal(data, len, true);
+}
+
+uint32_t AudioFileSourceHTTPSStream::readInternal(void *data, uint32_t len,
+                                                  bool nonBlock) {
 retry:
-    if (!http.connected())
-    {
-        cb.st(STATUS_DISCONNECTED, "Stream disconnected");
-        http.end();
-        if (client)
-        {
-            delete client;
-            client = nullptr;
-        }
-        for (int i = 0; i < reconnectTries; i++)
-        {
-            cb.st(STATUS_RECONNECTING, "Attempting to reconnect...");
-            delay(reconnectDelayMs);
-            if (open(saveURL))
-            {
-                cb.st(STATUS_RECONNECTED, "Stream reconnected");
-                break;
-            }
-        }
-        if (!http.connected())
-        {
-            cb.st(STATUS_DISCONNECTED, "Unable to reconnect");
-            return 0;
-        }
+  if (!http.connected()) {
+    cb.st(STATUS_DISCONNECTED, "Stream disconnected");
+    http.end();
+    if (client) {
+      delete client;
+      client = nullptr;
     }
-    if ((size > 0) && (pos >= size))
-        return 0;
+    for (int i = 0; i < reconnectTries; i++) {
+      cb.st(STATUS_RECONNECTING, "Attempting to reconnect...");
+      delay(reconnectDelayMs);
+      if (open(saveURL)) {
+        cb.st(STATUS_RECONNECTED, "Stream reconnected");
+        break;
+      }
+    }
+    if (!http.connected()) {
+      cb.st(STATUS_DISCONNECTED, "Unable to reconnect");
+      return 0;
+    }
+  }
+  if ((size > 0) && (pos >= size))
+    return 0;
 
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-    NetworkClient *stream = http.getStreamPtr();
+  NetworkClient *stream = http.getStreamPtr();
 #else
-    WiFiClient *stream = http.getStreamPtr();
+  WiFiClient *stream = http.getStreamPtr();
 #endif
 
-    if ((size > 0) && (len > (uint32_t)(size - pos)))
-    {
-        len = size - pos;
+  if ((size > 0) && (len > (uint32_t)(size - pos))) {
+    len = size - pos;
+  }
+
+  // Skip ICY metadata blocks; metaPos = audio bytes since last block.
+  if (icyMetaInt > 0) {
+    while (metaPos >= icyMetaInt && len > 0) {
+      // 1-byte length, then length*16 metadata bytes
+      uint8_t mlen = 0;
+      int t0 = millis();
+      while (stream->available() <= 0 && (millis() - t0) < 500)
+        delay(1);
+      if (stream->available() <= 0)
+        break; // stalled; resume next call
+      stream->read(&mlen, 1);
+      metaPos = 1;
+      uint32_t mbytes = (uint32_t)mlen * 16;
+      while (mbytes > 0) {
+        int chunk = stream->available();
+        if (chunk <= 0)
+          break;
+        uint32_t take = ((uint32_t)chunk < mbytes) ? (uint32_t)chunk : mbytes;
+        stream->read(nullptr, take);
+        mbytes -= take;
+        metaPos += (int)take;
+      }
+      if (mbytes > 0)
+        break;
+      metaPos = 0;
+      len--;
+      pos++;
     }
+    // Never read past the next block boundary
+    if (len > (uint32_t)(icyMetaInt - metaPos))
+      len = (uint32_t)(icyMetaInt - metaPos);
+    if (len == 0)
+      return 0;
+  }
 
-    // Skip ICY metadata blocks; metaPos = audio bytes since last block.
-    if (icyMetaInt > 0)
-    {
-        while (metaPos >= icyMetaInt && len > 0)
-        {
-            // 1-byte length, then length*16 metadata bytes
-            uint8_t mlen = 0;
-            int t0 = millis();
-            while (stream->available() <= 0 && (millis() - t0) < 500)
-                delay(1);
-            if (stream->available() <= 0)
-                break; // stalled; resume next call
-            stream->read(&mlen, 1);
-            metaPos = 1;
-            uint32_t mbytes = (uint32_t)mlen * 16;
-            while (mbytes > 0)
-            {
-                int chunk = stream->available();
-                if (chunk <= 0)
-                    break;
-                uint32_t take = ((uint32_t)chunk < mbytes) ? (uint32_t)chunk : mbytes;
-                stream->read(nullptr, take);
-                mbytes -= take;
-                metaPos += (int)take;
-            }
-            if (mbytes > 0)
-                break;
-            metaPos = 0;
-            len--;
-            pos++;
-        }
-        // Never read past the next block boundary
-        if (len > (uint32_t)(icyMetaInt - metaPos))
-            len = (uint32_t)(icyMetaInt - metaPos);
-        if (len == 0)
-            return 0;
+  if (!nonBlock) {
+    int start = millis();
+    while ((stream->available() < (int)len) && (millis() - start < 500)) {
+      delay(1);
     }
+  }
 
-    if (!nonBlock)
-    {
-        int start = millis();
-        while ((stream->available() < (int)len) && (millis() - start < 500))
-        {
-            delay(1);
-        }
-    }
+  size_t avail = stream->available();
+  if (!nonBlock && !avail) {
+    return 0;
+  }
 
-    size_t avail = stream->available();
-    if (!nonBlock && !avail)
-    {
-        return 0;
-    }
+  if (avail == 0)
+    return 0;
+  if (avail < len)
+    len = avail;
 
-    if (avail == 0)
-        return 0;
-    if (avail < len)
-        len = avail;
-
-    int read = stream->read(reinterpret_cast<uint8_t *>(data), len);
-    pos += read;
-    metaPos += read;
-    return read;
+  int read = stream->read(reinterpret_cast<uint8_t *>(data), len);
+  pos += read;
+  metaPos += read;
+  return read;
 }
 
-bool AudioFileSourceHTTPSStream::seek(int32_t pos, int dir)
-{
-    (void)pos;
-    (void)dir;
-    return false;
+bool AudioFileSourceHTTPSStream::seek(int32_t pos, int dir) {
+  (void)pos;
+  (void)dir;
+  return false;
 }
 
-bool AudioFileSourceHTTPSStream::close()
-{
-    http.end();
-    if (client)
-    {
-        delete client;
-        client = nullptr;
-    }
-    return true;
+bool AudioFileSourceHTTPSStream::close() {
+  http.end();
+  if (client) {
+    delete client;
+    client = nullptr;
+  }
+  return true;
 }
 
-bool AudioFileSourceHTTPSStream::isOpen()
-{
-    return http.connected();
-}
+bool AudioFileSourceHTTPSStream::isOpen() { return http.connected(); }
 
-uint32_t AudioFileSourceHTTPSStream::getSize()
-{
-    return size;
-}
+uint32_t AudioFileSourceHTTPSStream::getSize() { return size; }
 
-uint32_t AudioFileSourceHTTPSStream::getPos()
-{
-    return pos;
-}
+uint32_t AudioFileSourceHTTPSStream::getPos() { return pos; }

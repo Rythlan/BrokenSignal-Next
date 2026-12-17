@@ -1,15 +1,14 @@
+#include "Browser.h"
+#include "Player.h"
+#include "Radio.h"
+#include "State.h"
+#include "UI.h"
 #include <M5Cardputer.h>
 #include <SD.h>
 #include <SPI.h>
 #include <WiFi.h>
-#include "State.h"
-#include "UI.h"
-#include "Player.h"
-#include "Browser.h"
-#include "Radio.h"
 
-void setup()
-{
+void setup() {
   Serial.begin(115200);
 
   WiFi.persistent(false);
@@ -25,12 +24,12 @@ void setup()
 
   SPI.begin(SD_CLK, SD_MISO, SD_MOSI, SD_CS);
   SPI.setFrequency(25000000); // 25mhz
-  if (!SD.begin(SD_CS))
-  {
+  if (!SD.begin(SD_CS)) {
     drawSplash("> SD CARD ERROR - REBOOT");
     M5Cardputer.Display.setTextDatum(middle_center);
     M5Cardputer.Display.setTextColor(rgb(255, 45, 120));
-    M5Cardputer.Display.drawString("INSERT CARD", SCREEN_W / 2, SCREEN_H / 2 + 32, 1);
+    M5Cardputer.Display.drawString("INSERT CARD", SCREEN_W / 2,
+                                   SCREEN_H / 2 + 32, 1);
     while (true)
       delay(1000);
   }
@@ -47,9 +46,9 @@ void setup()
   lastActivityMs = millis();
   loadFolderIdx(0);
 
-  int totalTracks = (int)allFolders[0].tracks.size() + (int)allFolders[0].subFolderIds.size();
-  if (totalTracks == 0)
-  {
+  int totalTracks =
+      (int)allFolders[0].tracks.size() + (int)allFolders[0].subFolderIds.size();
+  if (totalTracks == 0) {
     drawSplash("> NO FILES IN /MUSIC/");
     while (true)
       delay(1000);
@@ -59,24 +58,19 @@ void setup()
   drawAll();
 }
 
-static void updateIdleCpu()
-{
-  bool idle = !screenOn && !isPlaying && !radioIsPlaying &&
-              WiFi.getMode() == WIFI_OFF;
+static void updateIdleCpu() {
+  bool idle =
+      !screenOn && !isPlaying && !radioIsPlaying && WiFi.getMode() == WIFI_OFF;
   uint32_t cur = getCpuFrequencyMhz();
-  if (idle)
-  {
+  if (idle) {
     if (cur > 80)
       setCpuFrequencyMhz(80);
-  }
-  else if (cur < 240)
-  {
+  } else if (cur < 240) {
     setCpuFrequencyMhz(240);
   }
 }
 
-void loop()
-{
+void loop() {
   M5Cardputer.update();
   updateIdleCpu();
 
@@ -88,42 +82,37 @@ void loop()
   bool anyPlaying = isPlaying || radioIsPlaying;
   delay(anyPlaying ? 1 : 10);
 
-  if (!isScanning && M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed())
-  {
+  if (!isScanning && M5Cardputer.Keyboard.isChange() &&
+      M5Cardputer.Keyboard.isPressed()) {
     Keyboard_Class::KeysState ks = M5Cardputer.Keyboard.keysState();
 
     lastActivityMs = millis();
 
-    if (!screenOn)
-    {
+    if (!screenOn) {
       wakeScreen();
       return;
     }
 
-    if (settingsMenuVisible)
-    {
+    if (settingsMenuVisible) {
       handleSettingsInput(ks);
       return;
     }
 
-    if (debugOverlayVisible)
-    {
+    if (debugOverlayVisible) {
       for (auto c : ks.word)
         if (c == 'd' || c == 'D')
           toggleDebug();
       return;
     }
 
-    if (helpVisible)
-    {
+    if (helpVisible) {
       for (auto c : ks.word)
         if (c == 'h' || c == 'H')
           toggleHelp();
       return;
     }
 
-    if (webRadioMode)
-    {
+    if (webRadioMode) {
       bool overlayOpen = wifiOverlayVisible || wifiPassOverlayVisible ||
                          addUrlOverlayVisible || addNameOverlayVisible ||
                          removeConfirmVisible;
@@ -139,52 +128,40 @@ void loop()
     if (ks.del)
       goBack();
 
-    for (auto c : ks.word)
-    {
-      switch (c)
-      {
+    for (auto c : ks.word) {
+      switch (c) {
       case ';':
-        if (!items.empty())
-        {
-          selectedItem = (selectedItem - 1 + (int)items.size()) % (int)items.size();
+        if (!items.empty()) {
+          selectedItem =
+              (selectedItem - 1 + (int)items.size()) % (int)items.size();
           drawTrackList();
         }
         break;
       case '.':
-        if (!items.empty())
-        {
+        if (!items.empty()) {
           selectedItem = (selectedItem + 1) % (int)items.size();
           drawTrackList();
         }
         break;
       case ',':
-        if (isPlaying || isPaused)
-        {
+        if (isPlaying || isPaused) {
           seekTrack(-(int)seekSeconds * 1000);
-        }
-        else if (folderPage > 0)
-        {
+        } else if (folderPage > 0) {
           stopAudio();
           folderPage--;
           loadFolderIdx(currentFolderIdx);
           selectedItem = 0;
           drawAll();
-        }
-        else
-        {
+        } else {
           goBack();
         }
         break;
       case '/':
-        if (isPlaying || isPaused)
-        {
+        if (isPlaying || isPaused) {
           seekTrack((int)seekSeconds * 1000);
-        }
-        else
-        {
+        } else {
           int total = allFolders[currentFolderIdx].totalItems;
-          if ((folderPage + 1) * PAGE_SIZE < total)
-          {
+          if ((folderPage + 1) * PAGE_SIZE < total) {
             stopAudio();
             folderPage++;
             loadFolderIdx(currentFolderIdx);
@@ -198,14 +175,11 @@ void loop()
           pauseAudio();
         else if (isPaused)
           resumeAudio();
-        else
-        {
+        else {
           int t = (currentTrack >= 0) ? currentTrack : -1;
-          if (t < 0)
-          {
+          if (t < 0) {
             for (int i = 0; i < (int)items.size(); i++)
-              if (!items[i].isFolder)
-              {
+              if (!items[i].isFolder) {
                 t = i;
                 break;
               }
@@ -280,46 +254,39 @@ void loop()
   }
 
   static unsigned long lastDraw = 0;
-  if (screenOn && !helpVisible && !settingsMenuVisible && millis() - lastDraw >= 500)
-  {
+  if (screenOn && !helpVisible && !settingsMenuVisible &&
+      millis() - lastDraw >= 500) {
     lastDraw = millis();
     cursorVisible = !cursorVisible;
 
-    if (debugOverlayVisible)
-    {
+    if (debugOverlayVisible) {
       drawDebug();
-    }
-    else if (webRadioMode)
-    {
+    } else if (webRadioMode) {
       bool overlayOpen = wifiOverlayVisible || wifiPassOverlayVisible ||
                          addUrlOverlayVisible || addNameOverlayVisible ||
                          removeConfirmVisible;
-      if (!overlayOpen)
-      {
-        if (radioIsPlaying)
-        {
+      if (!overlayOpen) {
+        if (radioIsPlaying) {
           drawRadioHeader();
         }
-        if (themeIdx == 1 && radioCount > 0)
-        {
+        if (themeIdx == 1 && radioCount > 0) {
           if (!radioIsPlaying)
             drawRadioHeader();
           int visIdx = radioSelected - radioScrollTop;
-          if (visIdx >= 0 && visIdx < VISIBLE_TRACKS)
-          {
+          if (visIdx >= 0 && visIdx < VISIBLE_TRACKS) {
             int y = LIST_Y + visIdx * LIST_ITEM_H;
             uint16_t cur = cursorVisible ? T->accent1 : T->bg;
-            M5Cardputer.Display.fillRect(SCREEN_W - 7 - 8, y + 3, 5, LIST_ITEM_H - 6, cur);
+            M5Cardputer.Display.fillRect(SCREEN_W - 7 - 8, y + 3, 5,
+                                         LIST_ITEM_H - 6, cur);
           }
         }
       }
-    }
-    else
-    {
-      bool terminalNeedsBlink = (themeIdx == 1) &&
-                                (isPlaying || isPaused ||
-                                 (selectedItem >= 0 && selectedItem < (int)items.size() &&
-                                  !items[selectedItem].isFolder));
+    } else {
+      bool terminalNeedsBlink =
+          (themeIdx == 1) &&
+          (isPlaying || isPaused ||
+           (selectedItem >= 0 && selectedItem < (int)items.size() &&
+            !items[selectedItem].isFolder));
       bool headerNeedsBlink = terminalNeedsBlink || isPlaying;
       if (headerNeedsBlink)
         drawHeader();
@@ -328,18 +295,15 @@ void loop()
     }
   }
 
-  if (toastActive && millis() > toastEnd)
-  {
+  if (toastActive && millis() > toastEnd) {
     toastActive = false;
     if (screenOn && !helpVisible && !settingsMenuVisible)
       drawAll();
   }
 
-  if (hdrMsgEnd > 0 && millis() >= hdrMsgEnd)
-  {
+  if (hdrMsgEnd > 0 && millis() >= hdrMsgEnd) {
     hdrMsgEnd = 0;
-    if (screenOn && !helpVisible && !settingsMenuVisible)
-    {
+    if (screenOn && !helpVisible && !settingsMenuVisible) {
       if (webRadioMode)
         drawRadioHeader();
       else
@@ -348,18 +312,15 @@ void loop()
   }
 
   if (settingsDirty && !isPlaying && !isPaused &&
-      millis() - settingsDirtyMs >= 2000)
-  {
+      millis() - settingsDirtyMs >= 2000) {
     saveSettings();
     settingsDirty = false;
   }
 
-  if (batteryLevel < 0 || millis() - batteryLastMs >= BATTERY_INTERVAL)
-  {
+  if (batteryLevel < 0 || millis() - batteryLastMs >= BATTERY_INTERVAL) {
     batteryLevel = (int)min((int32_t)99, M5.Power.getBatteryLevel());
     batteryLastMs = millis();
-    if (screenOn && !helpVisible && !settingsMenuVisible)
-    {
+    if (screenOn && !helpVisible && !settingsMenuVisible) {
       if (webRadioMode)
         drawRadioStatus();
       else
@@ -367,13 +328,13 @@ void loop()
     }
   }
 
-  // Battery-safe auto screen off: only when idle, never over an open menu/overlay.
-  if (screenOn && autoScreenOffSec > 0 && !settingsMenuVisible && !helpVisible &&
-      !debugOverlayVisible &&
-      !wifiOverlayVisible && !wifiPassOverlayVisible && !addUrlOverlayVisible &&
+  // Battery-safe auto screen off: only when idle, never over an open
+  // menu/overlay.
+  if (screenOn && autoScreenOffSec > 0 && !settingsMenuVisible &&
+      !helpVisible && !debugOverlayVisible && !wifiOverlayVisible &&
+      !wifiPassOverlayVisible && !addUrlOverlayVisible &&
       !addNameOverlayVisible && !removeConfirmVisible &&
-      millis() - lastActivityMs >= (unsigned long)autoScreenOffSec * 1000UL)
-  {
+      millis() - lastActivityMs >= (unsigned long)autoScreenOffSec * 1000UL) {
     screenOn = false;
     M5Cardputer.Display.setBrightness(0);
   }
