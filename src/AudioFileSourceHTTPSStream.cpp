@@ -9,6 +9,7 @@ AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream() {
   isSecure = false;
   icyMetaInt = 0;
   metaPos = 0;
+  metaRemaining = 0;
 }
 
 AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream(const char *url) {
@@ -18,6 +19,7 @@ AudioFileSourceHTTPSStream::AudioFileSourceHTTPSStream(const char *url) {
   isSecure = false;
   icyMetaInt = 0;
   metaPos = 0;
+  metaRemaining = 0;
   open(url);
 }
 
@@ -68,6 +70,7 @@ bool AudioFileSourceHTTPSStream::open(const char *url) {
   // Strip the blocks; no icy-metaint header = no-op.
   icyMetaInt = 0;
   metaPos = 0;
+  metaRemaining = 0;
   if (http.hasHeader("icy-metaint")) {
     long mi = http.header("icy-metaint").toInt();
     if (mi > 0)
@@ -137,35 +140,50 @@ retry:
 
   // Skip ICY metadata blocks; metaPos = audio bytes since last block.
   if (icyMetaInt > 0) {
-    while (metaPos >= icyMetaInt && len > 0) {
-      // 1-byte length, then length*16 metadata bytes
-      uint8_t mlen = 0;
-      int t0 = millis();
-      while (stream->available() <= 0 && (millis() - t0) < 500)
-        delay(1);
-      if (stream->available() <= 0)
-        break; // stalled; resume next call
-      stream->read(&mlen, 1);
-      metaPos = 1;
-      uint32_t mbytes = (uint32_t)mlen * 16;
-      while (mbytes > 0) {
-        int chunk = stream->available();
-        if (chunk <= 0)
-          break;
-        uint32_t take = ((uint32_t)chunk < mbytes) ? (uint32_t)chunk : mbytes;
-        stream->read(nullptr, take);
-        mbytes -= take;
-        metaPos += (int)take;
+    unsigned long waitStart = millis();
+    while (true) {
+      if (metaRemaining > 0) {
+        int avail = stream->available();
+        if (avail <= 0) {
+          if (nonBlock)
+            return 0;
+          if (millis() - waitStart >= 500)
+            return 0;
+          delay(1);
+          continue;
+        }
+        uint8_t scratch[32];
+        int take = min(avail, metaRemaining);
+        if (take > (int)sizeof(scratch))
+          take = (int)sizeof(scratch);
+        int got = stream->read(scratch, take);
+        if (got <= 0)
+          return 0;
+        metaRemaining -= got;
+        continue;
       }
-      if (mbytes > 0)
-        break;
-      metaPos = 0;
-      len--;
-      pos++;
+      if (metaPos >= icyMetaInt) {
+        int avail = stream->available();
+        if (avail <= 0) {
+          if (nonBlock)
+            return 0;
+          if (millis() - waitStart >= 500)
+            return 0;
+          delay(1);
+          continue;
+        }
+        uint8_t mlen = 0;
+        if (stream->read(&mlen, 1) != 1)
+          return 0;
+        metaPos = 0;
+        metaRemaining = (int)mlen * 16;
+        continue;
+      }
+      // Never read past the next block boundary
+      if (len > (uint32_t)(icyMetaInt - metaPos))
+        len = (uint32_t)(icyMetaInt - metaPos);
+      break;
     }
-    // Never read past the next block boundary
-    if (len > (uint32_t)(icyMetaInt - metaPos))
-      len = (uint32_t)(icyMetaInt - metaPos);
     if (len == 0)
       return 0;
   }

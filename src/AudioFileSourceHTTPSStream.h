@@ -42,6 +42,7 @@ private:
   int reconnectDelayMs;
   char saveURL[256];
   bool isSecure;
-  int icyMetaInt; // icy-metaint, 0 = disabled
-  int metaPos;    // audio bytes since last metadata block
+  int icyMetaInt;    // icy-metaint, 0 = disabled
+  int metaPos;       // audio bytes since last metadata block
+  int metaRemaining; // metadata payload bytes left to skip
 };
