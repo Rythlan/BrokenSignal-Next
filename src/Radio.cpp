@@ -2,6 +2,7 @@
 #include "AudioFileSourceHTTPSStream.h"
 #include "Browser.h"
 #include "UI.h"
+#include "UsbMsc.h"
 
 extern bool radioForceAac;
 
@@ -651,6 +652,10 @@ void handleRadioInput(Keyboard_Class::KeysState &ks) {
     case 'w':
     case 'W':
       exitWebRadioMode();
+      return;
+    case 'u':
+    case 'U':
+      enterUsbMode();
       return;
     case '+':
     case '=':

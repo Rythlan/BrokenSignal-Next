@@ -2,6 +2,7 @@
 #include "State.h"
 void drawSplash(const char *statusLine);
 void drawAll();
+void drawUsbAll();
 void drawHeader();
 void drawTrackList();
 void drawStatus();

@@ -3,6 +3,7 @@
 #include "Radio.h"
 #include "State.h"
 #include "UI.h"
+#include "UsbMsc.h"
 #include <M5Cardputer.h>
 #include <SD.h>
 #include <SPI.h>
@@ -59,8 +60,8 @@ void setup() {
 }
 
 static void updateIdleCpu() {
-  bool idle =
-      !screenOn && !isPlaying && !radioIsPlaying && WiFi.getMode() == WIFI_OFF;
+  bool idle = !screenOn && !isPlaying && !radioIsPlaying && !usbMode &&
+              WiFi.getMode() == WIFI_OFF;
   uint32_t cur = getCpuFrequencyMhz();
   if (idle) {
     if (cur > 80)
@@ -74,10 +75,12 @@ void loop() {
   M5Cardputer.update();
   updateIdleCpu();
 
-  if (webRadioMode)
-    pumpRadioAudio();
-  else
-    pumpAudio();
+  if (!usbMode) {
+    if (webRadioMode)
+      pumpRadioAudio();
+    else
+      pumpAudio();
+  }
 
   bool anyPlaying = isPlaying || radioIsPlaying;
   delay(anyPlaying ? 1 : 10);
@@ -90,6 +93,11 @@ void loop() {
 
     if (!screenOn) {
       wakeScreen();
+      return;
+    }
+
+    if (usbMode) {
+      handleUsbInput(ks);
       return;
     }
 
@@ -249,6 +257,10 @@ void loop() {
       case 'W':
         enterWebRadioMode();
         return;
+      case 'u':
+      case 'U':
+        enterUsbMode();
+        return;
       }
     }
   }
@@ -259,7 +271,16 @@ void loop() {
     lastDraw = millis();
     cursorVisible = !cursorVisible;
 
-    if (debugOverlayVisible) {
+    if (usbMode) {
+      // Refresh only when host/eject state actually changes.
+      static bool lastConn = false, lastEj = false;
+      bool conn = usbMscHostConnected();
+      if (conn != lastConn || usbEjectedByPc != lastEj) {
+        lastConn = conn;
+        lastEj = usbEjectedByPc;
+        drawUsbAll();
+      }
+    } else if (debugOverlayVisible) {
       drawDebug();
     } else if (webRadioMode) {
       bool overlayOpen = wifiOverlayVisible || wifiPassOverlayVisible ||
@@ -304,7 +325,9 @@ void loop() {
   if (hdrMsgEnd > 0 && millis() >= hdrMsgEnd) {
     hdrMsgEnd = 0;
     if (screenOn && !helpVisible && !settingsMenuVisible) {
-      if (webRadioMode)
+      if (usbMode)
+        drawUsbAll();
+      else if (webRadioMode)
         drawRadioHeader();
       else
         drawHeader();
@@ -321,7 +344,9 @@ void loop() {
     batteryLevel = (int)min((int32_t)99, M5.Power.getBatteryLevel());
     batteryLastMs = millis();
     if (screenOn && !helpVisible && !settingsMenuVisible) {
-      if (webRadioMode)
+      if (usbMode)
+        drawUsbAll();
+      else if (webRadioMode)
         drawRadioStatus();
       else
         drawStatus();

@@ -48,6 +48,11 @@ extern int recentCount;
 extern bool isRecentView;
 
 extern bool webRadioMode;
+extern bool usbMode;
+extern bool usbModeFromRadio;
+extern volatile bool usbEjectedByPc;
+extern uint32_t usbSdSectors;
+extern uint16_t usbSdSectorSize;
 extern bool wifiConnected;
 extern String wifiSSID;
 extern RadioEntry radioList[RADIO_MAX];

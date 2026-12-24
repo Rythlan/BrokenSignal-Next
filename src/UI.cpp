@@ -2,6 +2,7 @@
 #include "Browser.h"
 #include "Player.h"
 #include "Radio.h"
+#include "UsbMsc.h"
 #include "Utils.h"
 
 void drawSplash(const char *statusLine) {
@@ -89,6 +90,10 @@ void drawSplash(const char *statusLine) {
   M5Cardputer.Display.drawString(statusLine, SCREEN_W / 2, SCREEN_H - 12, 1);
 }
 void drawAll() {
+  if (usbMode) {
+    drawUsbAll();
+    return;
+  }
   if (webRadioMode) {
     drawRadioAll();
     return;
@@ -831,6 +836,7 @@ void drawHelp() {
         {"X", "Remove station"},
         {"R", "Reconnect stream"},
         {"W / DEL", "Back to music player"},
+        {"U", "USB disk mode (SD share)"},
         {"+ / -", "Volume up / down"},
         {"1-6", "Switch theme"},
         {"O", "Screen on / off"},
@@ -861,6 +867,7 @@ void drawHelp() {
         {", / /", "Rewind back / forward"},
         {"+ / -", "Volume up / down"},
         {"W", "Switch to Web Radio"},
+        {"U", "USB disk mode (SD share)"},
         {"R", "Cycle repeat mode"},
         {"S", "Toggle shuffle"},
         {"1-6", "Switch theme"},
@@ -1247,6 +1254,70 @@ void drawRadioStatus() {
     }
   }
 
+  statusCanvas.pushSprite(0, STATUS_Y);
+}
+
+// USB mode screen
+void drawUsbAll() {
+  auto &D = M5Cardputer.Display;
+  D.fillScreen(T->bg);
+
+  headerCanvas.fillSprite(T->hdrBg);
+  headerCanvas.setTextDatum(middle_left);
+  headerCanvas.setTextColor(T->accent1);
+  headerCanvas.drawString(">> USB MODE", 8, 8, 2);
+
+  uint64_t bytes = (uint64_t)usbSdSectors * usbSdSectorSize;
+  char sbuf[20];
+  if (bytes >= 1000000000ULL)
+    snprintf(sbuf, sizeof(sbuf), "SD %.1fG", (double)bytes / 1e9);
+  else
+    snprintf(sbuf, sizeof(sbuf), "SD %lluM",
+             (unsigned long long)(bytes / 1000000ULL));
+  headerCanvas.setTextColor(T->accent3);
+  headerCanvas.setTextDatum(middle_right);
+  headerCanvas.drawString(sbuf, SCREEN_W - 6, 8, 2);
+
+  headerCanvas.setTextDatum(middle_left);
+  headerCanvas.setTextColor(T->textDim);
+  headerCanvas.drawString("CARD SHARED OVER USB", 8, 24, 1);
+  headerCanvas.drawFastHLine(0, HEADER_H - 1, SCREEN_W, T->accent1);
+  headerCanvas.pushSprite(0, 0);
+
+  bool conn = usbMscHostConnected();
+  D.setTextDatum(middle_center);
+  if (!conn) {
+    D.setTextColor(T->textMid);
+    D.drawString("WAITING FOR PC...", SCREEN_W / 2, 58, 2);
+    D.setTextColor(T->textDim);
+    D.drawString("PLUG USB-C CABLE INTO PC", SCREEN_W / 2, 80, 1);
+  } else if (usbEjectedByPc) {
+    D.setTextColor(T->accent3);
+    D.drawString("SAFE TO EXIT", SCREEN_W / 2, 58, 2);
+    D.setTextColor(T->textMid);
+    D.drawString("DISK EJECTED FROM PC", SCREEN_W / 2, 80, 1);
+  } else {
+    D.setTextColor(T->accent2);
+    D.drawString("DISK READY", SCREEN_W / 2, 58, 2);
+    D.setTextColor(T->textBright);
+    D.drawString("COPY MUSIC TO /MUSIC", SCREEN_W / 2, 80, 1);
+  }
+  D.setTextColor(T->textDim);
+  D.drawString("EJECT ON PC, THEN DEL/U = EXIT", SCREEN_W / 2, 100, 1);
+
+  statusCanvas.fillSprite(T->hdrBg);
+  statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
+  statusCanvas.setTextDatum(middle_left);
+  statusCanvas.setTextColor(T->accent2);
+  statusCanvas.drawString(conn ? "USB: CONNECTED" : "USB: IDLE", 4,
+                          STATUS_H / 2, 1);
+  if (batteryLevel >= 0) {
+    char bbuf[10];
+    snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
+    statusCanvas.setTextColor(T->textMid);
+    statusCanvas.setTextDatum(middle_right);
+    statusCanvas.drawString(bbuf, SCREEN_W - 4, STATUS_H / 2, 1);
+  }
   statusCanvas.pushSprite(0, STATUS_Y);
 }
 

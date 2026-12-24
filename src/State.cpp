@@ -33,6 +33,11 @@ int recentCount = 0;
 bool isRecentView = false;
 
 bool webRadioMode = false;
+bool usbMode = false;
+bool usbModeFromRadio = false;
+volatile bool usbEjectedByPc = false;
+uint32_t usbSdSectors = 0;
+uint16_t usbSdSectorSize = 512;
 bool wifiConnected = false;
 String wifiSSID = "";
 RadioEntry radioList[RADIO_MAX];
