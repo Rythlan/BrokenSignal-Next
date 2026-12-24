@@ -25,7 +25,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 - **MP3 and M4A (AAC-LC) playback**: Plays native iTunes M4A files using a custom MP4 container demuxer, removing the need to convert your library beforehand.
 - **Web radio streaming**: Press `W` to jump to radio mode and stream your favorite web stations (MP3/AAC) over WiFi.
 - **Folder navigation**: Browse nested directories under `/Music/` with lazy-loading directory scans to ensure quick startups.
-- **Large folder support**: Automatically paginates folders containing over 200 tracks into pages of 25.
+- **Large folder support**: Long folders are paginated into pages of 25, with a 200-entry name cache kept around the current page.
 - **Six visual themes**: Switch themes instantly using keys `1` to `6`, applying cohesive styling to both the media player and radio UI.
 - **Repeat modes**: Toggle between off, repeat one, or repeat all.
 - **Shuffle**: Play back tracks in random order.
@@ -44,7 +44,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `3` | Corpo Chrome | Gold + chrome on dark slate |
 | `4` | Miami Vice | Hot pink + turquoise on dark navy |
 | `5` | Ash | Monochrome white-on-black |
-| `6` | Synthwave | Hot pink + electric cyan on deep purple |
+| `6` | Synthwave | Orange + magenta + yellow on deep purple |
 
 ---
 
@@ -115,7 +115,7 @@ If no saved network credentials are found on startup, a network selector will di
 |--------|--------|
 | Seek step | `10s` (default) - adjustable |
 | WiFi power save | ON / OFF |
-| Brightness | 0 (off) / 16 / 64 / 128 / 200 / 255 |
+| Brightness | 16 / 64 / 128 / 200 / 255 |
 | Auto screen off | OFF / 15s / 30s / 60s / 120s |
 
 ---
