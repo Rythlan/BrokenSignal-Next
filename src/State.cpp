@@ -43,7 +43,7 @@ int radioPlaying = -1;
 bool radioIsPlaying = false;
 bool radioForceAac = false;
 AudioFileSource *httpSrc = nullptr;
-AudioFileSourceBuffer *radioBuf = nullptr;
+RadioStreamBuffer *radioBuf = nullptr;
 AudioGeneratorMP3 *radioMp3 = nullptr;
 WifiNet wifiNets[WIFI_SCAN_MAX];
 int wifiNetCount = 0;

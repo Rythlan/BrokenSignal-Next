@@ -143,7 +143,7 @@ void startRadioStream(int idx) {
     return;
   }
   static_cast<AudioFileSourceHTTPSStream *>(httpSrc)->SetReconnect(true, 0);
-  radioBuf = new AudioFileSourceBuffer(httpSrc, RADIO_HTTP_BUF);
+  radioBuf = new RadioStreamBuffer(httpSrc, RADIO_HTTP_BUF);
   if (!radioBuf) {
     showHdrMsg("BUFFER ALLOC FAIL");
     delete httpSrc;
@@ -181,7 +181,7 @@ void startRadioStream(int idx) {
       // Use the fixed class for both HTTP and HTTPS
       httpSrc = new AudioFileSourceHTTPSStream(url.c_str());
       static_cast<AudioFileSourceHTTPSStream *>(httpSrc)->SetReconnect(true, 0);
-      radioBuf = new AudioFileSourceBuffer(httpSrc, RADIO_HTTP_BUF);
+      radioBuf = new RadioStreamBuffer(httpSrc, RADIO_HTTP_BUF);
 
       aac = new AudioGeneratorAAC();
       started = aac->begin(radioBuf, output);

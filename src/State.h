@@ -1,10 +1,10 @@
 #pragma once
 #include "AudioCodecs.h"
 #include "Config.h"
+#include "RadioStreamBuffer.h"
 #include "Themes.h"
 #include "Types.h"
 #include <Arduino.h>
-#include <AudioFileSourceBuffer.h>
 #include <AudioFileSourceHTTPStream.h>
 #include <AudioFileSourceID3.h>
 #include <AudioFileSourceSD.h>
@@ -57,7 +57,7 @@ extern int radioScrollTop;
 extern int radioPlaying;
 extern bool radioIsPlaying;
 extern AudioFileSource *httpSrc;
-extern AudioFileSourceBuffer *radioBuf;
+extern RadioStreamBuffer *radioBuf;
 extern AudioGeneratorMP3 *radioMp3;
 extern WifiNet wifiNets[WIFI_SCAN_MAX];
 extern int wifiNetCount;
