@@ -2,7 +2,7 @@
 
 An audio player and web radio for the **Cardputer ADV**. 
 
-This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into a organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, and more stable AAC radio stream playback.
+This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into a organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, and more stable AAC radio stream playback.
 
 > ⚠️ **Status:** Stable release. All features work as intended; future changes will be small and focused on stability.
 
@@ -13,6 +13,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 ### What's New in this Fork
 
 - **Settings menu** (press `M`): Configure seek/rewind step intervals, toggle WiFi power-save modes, adjust screen brightness, and choose auto screen-off timeouts.
+- **USB disk mode** (press `U`): Plug the cardputer into a PC over USB-C and it shows up as a disk — copy music onto the card, eject, exit with `U`/`DEL`.
 - **Debug overlay** (press `D`): Monitor live diagnostics such as available heap space, min-heap, active codec, network buffer fill level, RSSI, system uptime.
 - **HTTPS and robust AAC support**: Integrates a custom stream wrapper that enables HTTPS streaming and improves AAC stream decoding stability. Includes a Force AAC toggle (press `I`) to handle streams that do not broadcast correct MIME-type headers.
 - **PlatformIO transition**: Migrated the codebase to a PlatformIO project with a standard `platformio.ini` environment for easier building and dependency management.
@@ -24,6 +25,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 - **Help overlay**: Press `H` at any time to open a context-aware help screen for your current mode.
 - **MP3 and M4A (AAC-LC) playback**: Plays native iTunes M4A files using a custom MP4 container demuxer, removing the need to convert your library beforehand.
 - **Web radio streaming**: Press `W` to jump to radio mode and stream your favorite web stations (MP3/AAC) over WiFi.
+- **USB disk mode**: Press `U` to share the SD card with a PC over USB-C, drop files on it, eject and go back to playing.
 - **Folder navigation**: Browse nested directories under `/Music/` with lazy-loading directory scans to ensure quick startups.
 - **Large folder support**: Long folders are paginated into pages of 25, with a 200-entry name cache kept around the current page.
 - **Six visual themes**: Switch themes instantly using keys `1` to `6`, applying cohesive styling to both the media player and radio UI.
@@ -65,6 +67,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `R` | Cycle repeat mode (off -> one -> all) |
 | `S` | Toggle shuffle |
 | `W` | Switch to web radio mode |
+| `U` | USB disk mode (SD share) |
 | `O` | Screen on / off |
 | `M` | Settings menu |
 | `D` | Debug overlay |
@@ -84,6 +87,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `+` / `=` | Volume up |
 | `-` | Volume down |
 | `W` / `DEL` | Return to music player |
+| `U` | USB disk mode (SD share) |
 | `M` | Settings menu |
 | `D` | Debug overlay |
 | `O` | Screen on / off |
