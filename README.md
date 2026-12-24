@@ -245,3 +245,4 @@ This project is licensed under the `MIT License`.
 
 - Original codebase: [MarcoRR / BrokenSignal](https://github.com/MarcoRR/BrokenSignal)
 - Underlying audio engine: [earlephilhower / ESP8266Audio](https://github.com/earlephilhower/ESP8266Audio/tree/master)
+- USB disk mode lifecycle adapted from [bmorcelli / M5Launcher](https://github.com/bmorcelli/Launcher) (MIT)
