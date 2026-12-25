@@ -980,17 +980,22 @@ void drawRadioStatus() {
   S.setTextColor(T->textDim);
   S.drawString(":RMV", 48, 9, 1);
 
+  // Park LIVE/IDLE left of the widest VOL/BAT text (no jitter/touch).
+  int zoneX = SCREEN_W - 8 - textW("VOL 100  BAT 100%", 1) - 6;
+
   if (radioIsPlaying) {
     int w = textW("LIVE", 1) + 10;
-    int x = (SCREEN_W - w) / 2;
+    int x = min((SCREEN_W - w) / 2, zoneX - w);
     S.fillRect(x, 2, w, 12, T->accent1);
     S.setTextDatum(middle_center);
     S.setTextColor(T->bg);
-    S.drawString("LIVE", SCREEN_W / 2, 8, 1);
+    S.drawString("LIVE", x + w / 2, 8, 1);
   } else {
+    int iw = textW("IDLE", 1);
+    int cx = min(SCREEN_W / 2, zoneX - iw / 2);
     S.setTextDatum(middle_center);
     S.setTextColor(T->textDim);
-    S.drawString("IDLE", SCREEN_W / 2, 9, 1);
+    S.drawString("IDLE", cx, 9, 1);
   }
 
   char right[24];
