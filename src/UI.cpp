@@ -511,13 +511,14 @@ void drawTrackList(bool clear) {
   int rowY = 0;
   if (totalH > areaH) {
     for (int i = 0; i < n; i++) {
-      if (rowY >= top) {
+      int h = listRowH(items[i]);
+      if (rowY + h > top) {
         startIdx = i;
         break;
       }
       if (!items[i].isFolder)
         tNum++;
-      rowY += listRowH(items[i]);
+      rowY += h;
     }
   }
 
@@ -532,6 +533,8 @@ void drawTrackList(bool clear) {
     drawListRow(i, y, h, tNum);
     y += h;
   }
+  if (y < STATUS_Y)
+    D.fillRect(0, y, SCREEN_W, STATUS_Y - y, T->bg);
   D.clearClipRect();
 
   if (totalH > areaH) {
