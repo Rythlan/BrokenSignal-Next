@@ -356,7 +356,7 @@ void loop() {
   }
 
   if (batteryLevel < 0 || millis() - batteryLastMs >= BATTERY_INTERVAL) {
-    batteryLevel = (int)min((int32_t)99, M5.Power.getBatteryLevel());
+    batteryLevel = (int)min((int32_t)100, M5.Power.getBatteryLevel());
     batteryLastMs = millis();
     if (screenOn && !helpVisible && !settingsMenuVisible) {
       if (usbMode)
