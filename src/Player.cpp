@@ -397,7 +397,36 @@ void seekTrack(int delta_ms) {
     if (targetSample < 0)
       targetSample = 0;
 
-    m4aSrc->seekToSample((uint32_t)targetSample);
+    // Rebuild, don't just move the cursor: stale AAC frames and queued
+    // speaker samples would otherwise cut in hard (click).
+    bool wasPaused = isPaused;
+    stopAudio();
+    m4aSrc = new AudioFileSourceM4A();
+    if (m4aSrc->open(path.c_str())) {
+      m4aSrc->loadSampleSizes();
+      aac = new AudioGeneratorAAC();
+      if (!aac->begin(m4aSrc, output)) {
+        delete m4aSrc;
+        m4aSrc = nullptr;
+        delete aac;
+        aac = nullptr;
+        isPlaying = false;
+        showHdrMsg("TRACK ERROR");
+        drawAll();
+        return;
+      }
+      m4aSrc->seekToSample((uint32_t)targetSample);
+    } else {
+      delete m4aSrc;
+      m4aSrc = nullptr;
+      delete aac;
+      aac = nullptr;
+      isPlaying = false;
+      drawAll();
+      return;
+    }
+    isPaused = wasPaused;
+    isPlaying = !wasPaused;
 
     if (isPaused) {
       long newElapsed = (long)pausedElapsedMs + delta_ms;
