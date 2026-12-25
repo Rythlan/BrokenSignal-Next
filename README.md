@@ -2,11 +2,11 @@
 
 An audio player and web radio for the **Cardputer ADV**. 
 
-This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into a organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, and more stable AAC radio stream playback.
+This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into a organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, a blocky UI with fullscreen player, and more stable AAC radio stream playback.
 
 > ⚠️ **Status:** Stable release. All features work as intended; future changes will be small and focused on stability.
 
-<img src="./images/BS-NEXT.jpg" width="400" alt="Screenshot">
+<img src="./images/BS-NEXT.png" width="400" alt="BrokenSignal NEXT boot splash">
 
 ---
 
@@ -14,6 +14,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 
 - **Settings menu** (press `M`): Configure seek/rewind step intervals, toggle WiFi power-save modes, adjust screen brightness, and choose auto screen-off timeouts.
 - **USB disk mode** (press `U`): Plug the cardputer into a PC over USB-C and it shows up as a disk — copy music onto the card, eject, exit with `U`/`DEL`.
+- **Blocky UI + fullscreen player**: Sharp, flat look across music, radio, WiFi and USB, plus a fullscreen player (`F`, `;`/`.` tracks, `DEL` exits).
 - **Debug overlay** (press `D`): Monitor live diagnostics such as available heap space, min-heap, active codec, network buffer fill level, RSSI, system uptime.
 - **HTTPS and robust AAC support**: Integrates a custom stream wrapper that enables HTTPS streaming and improves AAC stream decoding stability. Includes a Force AAC toggle (press `I`) to handle streams that do not broadcast correct MIME-type headers.
 - **PlatformIO transition**: Migrated the codebase to a PlatformIO project with a standard `platformio.ini` environment for easier building and dependency management.
@@ -60,6 +61,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 | `ENTER` | Open folder / Play track / Press again to stop |
 | `DEL` | Back to parent folder |
 | `SPACE` | Pause / Resume / Start playback if idle |
+| `F` | Fullscreen player (toggle; `;`/`.` tracks, `DEL` exits) |
 | `,` | Rewind (seek back) / Prev page or parent folder (if browsing and no track is active) |
 | `/` | Forward (seek forward) / Next page (if browsing and no track is active) |
 | `+` / `=` | Volume up |
@@ -191,7 +193,12 @@ Managed automatically inside `platformio.ini`:
 
 ## Screenshots
 
-> TODO
+<p>
+  <img src="./images/screenshots/player.png" width="32%" alt="Music player">
+  <img src="./images/screenshots/fullscreen.png" width="32%" alt="Fullscreen player">
+  <img src="./images/screenshots/radio.png" width="32%" alt="Web radio">
+</p>
+
 
 ---
 
