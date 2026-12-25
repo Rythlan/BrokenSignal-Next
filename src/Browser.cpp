@@ -209,10 +209,10 @@ void loadFolderIdx(int idx) {
   if (needsScan) {
     hdrMsgEnd = 0;
     hdrMsg[0] = '\0';
-    M5Cardputer.Display.fillRect(SCREEN_W / 2, 15, SCREEN_W / 2, 14, T->hdrBg);
+    M5Cardputer.Display.fillRect(SCREEN_W / 2, 15, SCREEN_W / 2, 14, T->bg);
     M5Cardputer.Display.setTextDatum(middle_right);
     M5Cardputer.Display.setTextColor(T->accent2);
-    M5Cardputer.Display.drawString("SCAN...", SCREEN_W - 4, 22, 1);
+    M5Cardputer.Display.drawString("SCAN...", SCREEN_W - 6, 22, 1);
   }
 
   isScanning = true;

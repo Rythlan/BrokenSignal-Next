@@ -2,6 +2,7 @@
 #include "AudioFileSourceHTTPSStream.h"
 #include "Browser.h"
 #include "UI.h"
+#include "UsbMsc.h"
 
 extern bool radioForceAac;
 
@@ -312,22 +313,23 @@ bool connectWifi(const String &ssid, const String &pass) {
   auto drawConnScreen = [&](uint8_t dotCount) {
     auto &D = M5Cardputer.Display;
     if (dotCount == 0) {
-      D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->hdrBg);
-      D.drawRect(4, 4, SCREEN_W - 8, SCREEN_H - 8, T->accent1);
+      D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->bg);
+      D.fillRect(8, 4, 64, 12, T->accent1);
       D.setTextDatum(middle_center);
-      D.setTextColor(T->accent2);
-      D.drawString("WEB RADIO", SCREEN_W / 2, 18, 2);
+      D.setTextColor(T->bg);
+      D.drawString("WEB RADIO", 8 + 32, 10, 1);
+      D.fillRect(0, 21, SCREEN_W, 1, T->barBg);
       D.setTextColor(T->textMid);
-      D.drawString(truncSsid, SCREEN_W / 2, SCREEN_H / 2, 1);
+      D.drawString(truncSsid, SCREEN_W / 2, 44, 1);
       D.setTextColor(T->textDim);
-      D.drawString("DEL to cancel", SCREEN_W / 2, SCREEN_H / 2 + 16, 1);
+      D.drawString("DEL TO CANCEL", SCREEN_W / 2, 104, 1);
     }
-    D.fillRect(5, SCREEN_H / 2 - 24, SCREEN_W - 10, 16, T->hdrBg);
-    char msg[18];
-    snprintf(msg, sizeof(msg), "CONNECTING%.*s", dotCount, "...");
+    D.fillRect(0, 56, SCREEN_W, 26, T->bg);
+    char msg[20];
+    snprintf(msg, sizeof(msg), "CONNECTING%.*s", (int)dotCount, "...");
     D.setTextDatum(middle_center);
     D.setTextColor(T->accent1);
-    D.drawString(msg, SCREEN_W / 2, SCREEN_H / 2 - 16, 1);
+    D.drawString(msg, SCREEN_W / 2, 70, 2);
   };
 
   drawConnScreen(0);
@@ -368,23 +370,26 @@ bool connectWifi(const String &ssid, const String &pass) {
   WiFi.disconnect();
   wifiConnected = false;
   auto &D = M5Cardputer.Display;
-  D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->hdrBg);
-  D.drawRect(4, 4, SCREEN_W - 8, SCREEN_H - 8, T->accent1);
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->bg);
+  D.fillRect(8, 4, 40, 12, T->accent1);
   D.setTextDatum(middle_center);
+  D.setTextColor(T->bg);
+  D.drawString("ERROR", 8 + 20, 10, 1);
+  D.fillRect(0, 21, SCREEN_W, 1, T->barBg);
   D.setTextColor(T->accent1);
-  D.drawString("CONNECT FAILED", SCREEN_W / 2, SCREEN_H / 2 - 8, 1);
+  D.drawString("CONNECT FAILED", SCREEN_W / 2, 62, 2);
   D.setTextColor(T->textDim);
-  D.drawString("any key to retry", SCREEN_W / 2, SCREEN_H / 2 + 8, 1);
+  D.drawString("ANY KEY TO RETRY", SCREEN_W / 2, 96, 1);
   delay(2000);
   return false;
 }
 
 void showWifiOverlay() {
-  M5Cardputer.Display.fillRect(0, 0, SCREEN_W, SCREEN_H, T->hdrBg);
-  M5Cardputer.Display.setTextDatum(middle_center);
-  M5Cardputer.Display.setTextColor(T->accent1);
-  M5Cardputer.Display.drawString("SCANNING WIFI...", SCREEN_W / 2, SCREEN_H / 2,
-                                 1);
+  auto &D = M5Cardputer.Display;
+  drawOverlayFrame("SELECT WIFI");
+  D.setTextDatum(middle_center);
+  D.setTextColor(T->accent1);
+  D.drawString("SCANNING WIFI...", SCREEN_W / 2, 68, 2);
   scanWifiNetworks();
   wifiNetSel = 0;
   wifiNetScroll = 0;
@@ -436,13 +441,7 @@ void handleOverlayInput(Keyboard_Class::KeysState &ks) {
         drawWifiOverlay();
       }
       if (c == 's' || c == 'S') {
-        M5Cardputer.Display.setTextDatum(middle_center);
-        M5Cardputer.Display.setTextColor(T->accent2);
-        M5Cardputer.Display.drawString("SCANNING...", SCREEN_W / 2, 68, 1);
-        scanWifiNetworks();
-        wifiNetSel = 0;
-        wifiNetScroll = 0;
-        drawWifiOverlay();
+        showWifiOverlay();
       }
     }
     if (ks.enter && wifiNetCount > 0) {
@@ -652,6 +651,10 @@ void handleRadioInput(Keyboard_Class::KeysState &ks) {
     case 'W':
       exitWebRadioMode();
       return;
+    case 'u':
+    case 'U':
+      enterUsbMode();
+      return;
     case '+':
     case '=':
       volume = (uint8_t)min(255, (int)volume + 10);
@@ -712,6 +715,7 @@ void handleRadioInput(Keyboard_Class::KeysState &ks) {
 }
 
 void enterWebRadioMode() {
+  fullPlayerMode = false;
   purgeAudioPlayerMemory();
   webRadioMode = true;
   radioSelected = 0;
