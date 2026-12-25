@@ -221,7 +221,7 @@ void loop() {
         settingsDirty = true;
         settingsDirtyMs = millis();
         if (fullPlayerMode)
-          drawFullPlayer();
+          drawFullPlayerFooter();
         else
           drawStatus();
         break;
@@ -231,7 +231,7 @@ void loop() {
         settingsDirty = true;
         settingsDirtyMs = millis();
         if (fullPlayerMode)
-          drawFullPlayer();
+          drawFullPlayerFooter();
         else
           drawStatus();
         break;
@@ -319,7 +319,7 @@ void loop() {
         if (sec != lastElapsedSec) {
           lastElapsedSec = sec;
           if (fullPlayerMode)
-            drawFullPlayer();
+            drawFullPlayerProgress();
           else
             drawStatus();
         }
@@ -343,7 +343,7 @@ void loop() {
       else if (webRadioMode)
         drawRadioHeader();
       else if (fullPlayerMode)
-        drawFullPlayer();
+        drawFullPlayerFooter();
       else
         drawHeader();
     }
@@ -364,7 +364,7 @@ void loop() {
       else if (webRadioMode)
         drawRadioStatus();
       else if (fullPlayerMode)
-        drawFullPlayer();
+        drawFullPlayerFooter();
       else
         drawStatus();
     }

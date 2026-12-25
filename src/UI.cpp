@@ -511,6 +511,29 @@ void drawTrackList() {
   }
 }
 
+static void fullPlayerProgress(int idx, unsigned long &dur, unsigned long &el,
+                               float &prog) {
+  dur = 0;
+  el = 0;
+  if (idx == currentTrack && (isPlaying || isPaused)) {
+    dur = trackDurationMs;
+    el = pausedElapsedMs + (isPlaying ? millis() - trackStartMs : 0UL);
+  } else if (idx >= 0) {
+    dur = estimateDuration(idx);
+  }
+  if (el > dur && dur > 0)
+    el = dur;
+  prog = (dur > 0) ? min(1.0f, (float)el / (float)dur) : 0.0f;
+}
+
+static void fullPlayerFooterText(char *buf, size_t n) {
+  int volPct = (volume * 100) / 255;
+  if (batteryLevel >= 0)
+    snprintf(buf, n, "VOL %d  BAT %d%%", volPct, batteryLevel);
+  else
+    snprintf(buf, n, "VOL %d  BAT --", volPct);
+}
+
 void drawStatus() {
   unsigned long elapsed =
       pausedElapsedMs + (isPlaying ? millis() - trackStartMs : 0UL);
@@ -554,7 +577,6 @@ void drawFullPlayer() {
   uint16_t tagBg = isPlaying ? T->accent1 : T->textMid;
   drawTagBox(D, 8, 5, tag, tagBg, T->bg);
 
-  int volPct = (volume * 100) / 255;
   int idx = fullTrackIndex();
 
   if (idx < 0) {
@@ -574,10 +596,7 @@ void drawFullPlayer() {
     D.setTextColor(T->textDim);
     D.drawString("SELECT A TRACK IN LIST", SCREEN_W / 2, 92, 1);
     char fl[24];
-    if (batteryLevel >= 0)
-      snprintf(fl, sizeof(fl), "VOL %d  BAT %d%%", volPct, batteryLevel);
-    else
-      snprintf(fl, sizeof(fl), "VOL %d  BAT --", volPct);
+    fullPlayerFooterText(fl, sizeof(fl));
     D.setTextDatum(middle_left);
     D.setTextColor(T->textDim);
     D.drawString(fl, 8, 128, 1);
@@ -611,16 +630,8 @@ void drawFullPlayer() {
 
   unsigned long dur = 0;
   unsigned long el = 0;
-  if (idx == currentTrack && (isPlaying || isPaused)) {
-    dur = trackDurationMs;
-    el = pausedElapsedMs + (isPlaying ? millis() - trackStartMs : 0UL);
-  } else {
-    dur = estimateDuration(idx);
-    el = 0;
-  }
-  if (el > dur && dur > 0)
-    el = dur;
-  float prog = (dur > 0) ? min(1.0f, (float)el / (float)dur) : 0.0f;
+  float prog = 0.0f;
+  fullPlayerProgress(idx, dur, el, prog);
 
   drawProgressBar(D, 24, 80, SCREEN_W - 48, 4, prog);
   D.setTextDatum(middle_left);
@@ -645,10 +656,7 @@ void drawFullPlayer() {
                  shuffleOn ? T->accent2 : T->textDim);
 
   char footL[24];
-  if (batteryLevel >= 0)
-    snprintf(footL, sizeof(footL), "VOL %d  BAT %d%%", volPct, batteryLevel);
-  else
-    snprintf(footL, sizeof(footL), "VOL %d  BAT --", volPct);
+  fullPlayerFooterText(footL, sizeof(footL));
   D.setTextDatum(middle_left);
   D.setTextColor(T->textDim);
   D.drawString(footL, 8, 128, 1);
@@ -662,6 +670,49 @@ void drawFullPlayer() {
     D.setTextColor(T->accent2);
     D.drawString(hdrMsg, SCREEN_W / 2, 128, 1);
   }
+}
+
+void drawFullPlayerTag() {
+  auto &D = M5Cardputer.Display;
+  const char *tag =
+      isPlaying ? "NOW PLAYING" : (isPaused ? "PAUSED" : "STOPPED");
+  uint16_t tagBg = isPlaying ? T->accent1 : T->textMid;
+  D.fillRect(8, 3, 100, 15, T->bg);
+  drawTagBox(D, 8, 5, tag, tagBg, T->bg);
+}
+
+void drawFullPlayerProgress() {
+  auto &D = M5Cardputer.Display;
+  int idx = fullTrackIndex();
+  if (idx < 0)
+    return;
+  unsigned long dur = 0, el = 0;
+  float prog = 0.0f;
+  fullPlayerProgress(idx, dur, el, prog);
+
+  drawProgressBar(D, 24, 80, SCREEN_W - 48, 4, prog);
+  D.fillRect(20, 87, 48, 13, T->bg);
+  D.fillRect(SCREEN_W - 68, 87, 48, 13, T->bg);
+  D.setTextDatum(middle_left);
+  D.setTextColor(T->accent2);
+  D.drawString(formatTime(el), 24, 93, 1);
+  D.setTextDatum(middle_right);
+  D.setTextColor(T->textDim);
+  D.drawString(formatTime(dur), SCREEN_W - 24, 93, 1);
+}
+
+void drawFullPlayerFooter() {
+  if (hdrMsgEnd > 0 && millis() < hdrMsgEnd)
+    return;
+  auto &D = M5Cardputer.Display;
+  char fl[24];
+  fullPlayerFooterText(fl, sizeof(fl));
+  D.fillRect(0, 120, SCREEN_W, 15, T->bg);
+  D.setTextDatum(middle_left);
+  D.setTextColor(T->textDim);
+  D.drawString(fl, 8, 128, 1);
+  D.setTextDatum(middle_right);
+  D.drawString(";/. TRACK  F: EXIT", SCREEN_W - 8, 128, 1);
 }
 
 void toggleFullPlayer() {

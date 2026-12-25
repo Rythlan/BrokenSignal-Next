@@ -303,7 +303,8 @@ void pauseAudio() {
   isPlaying = false;
   isPaused = true;
   if (fullPlayerMode) {
-    drawFullPlayer();
+    drawFullPlayerTag();
+    drawFullPlayerProgress();
   } else {
     drawHeader();
     drawStatus();
@@ -318,7 +319,8 @@ void resumeAudio() {
   isPlaying = true;
   isPaused = false;
   if (fullPlayerMode) {
-    drawFullPlayer();
+    drawFullPlayerTag();
+    drawFullPlayerProgress();
   } else {
     drawHeader();
     drawStatus();
@@ -410,7 +412,7 @@ void seekTrack(int delta_ms) {
     }
 
     if (fullPlayerMode)
-      drawFullPlayer();
+      drawFullPlayerProgress();
     else
       drawStatus();
   } else if (mp3) {
@@ -467,7 +469,7 @@ void seekTrack(int delta_ms) {
     }
 
     if (fullPlayerMode)
-      drawFullPlayer();
+      drawFullPlayerProgress();
     else
       drawStatus();
   }
