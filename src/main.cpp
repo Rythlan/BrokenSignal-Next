@@ -152,7 +152,7 @@ void loop() {
         } else if (!items.empty()) {
           selectedItem =
               (selectedItem - 1 + (int)items.size()) % (int)items.size();
-          drawTrackList();
+          drawTrackList(false);
         }
         break;
       case '.':
@@ -160,7 +160,7 @@ void loop() {
           stepFullTrack(1);
         } else if (!items.empty()) {
           selectedItem = (selectedItem + 1) % (int)items.size();
-          drawTrackList();
+          drawTrackList(false);
         }
         break;
       case ',':

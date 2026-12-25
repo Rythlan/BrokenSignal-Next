@@ -4,7 +4,7 @@ void drawSplash(const char *statusLine);
 void drawAll();
 void drawUsbAll();
 void drawHeader();
-void drawTrackList();
+void drawTrackList(bool clear = true);
 void drawStatus();
 void drawFullPlayer();
 void drawFullPlayerTag();

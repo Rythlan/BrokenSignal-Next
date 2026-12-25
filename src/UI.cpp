@@ -425,14 +425,17 @@ static void drawListRow(int idx, int y, int h, int tNum) {
   }
 }
 
-void drawTrackList() {
+void drawTrackList(bool clear) {
   auto &D = M5Cardputer.Display;
   const int areaY = LIST_Y;
   const int areaH = STATUS_Y - areaY;
-  D.fillRect(0, HEADER_H, SCREEN_W, STATUS_Y - HEADER_H, T->bg);
   int n = (int)items.size();
-  if (n == 0)
+  if (n == 0) {
+    D.fillRect(0, HEADER_H, SCREEN_W, STATUS_Y - HEADER_H, T->bg);
     return;
+  }
+  if (clear)
+    D.fillRect(0, HEADER_H, SCREEN_W, STATUS_Y - HEADER_H, T->bg);
 
   int totalH = 0;
   for (int i = 0; i < n; i++)
