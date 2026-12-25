@@ -159,88 +159,118 @@ static int trackOrdinal(int idx) {
 static int listRowH(const BrowserItem &it) { return it.isFolder ? 11 : 14; }
 
 void drawSplash(const char *statusLine) {
-  uint16_t bg = rgb(2, 6, 4);
-  uint16_t mGreen1 = rgb(0, 255, 65);
-  uint16_t mGreen2 = rgb(0, 140, 30);
-  uint16_t mGreen3 = rgb(0, 50, 10);
-  uint16_t cyan = rgb(0, 245, 255);
-  uint16_t magenta = rgb(255, 45, 120);
-  uint16_t red = rgb(255, 30, 50);
-  uint16_t yellow = rgb(245, 230, 66);
+  auto &D = M5Cardputer.Display;
+  const uint16_t bg = rgb(8, 5, 20);
+  const uint16_t ink = rgb(8, 4, 18);
+  const uint16_t pink = rgb(255, 45, 130);
+  const uint16_t cyan = rgb(0, 226, 255);
+  const uint16_t violet = rgb(125, 72, 255);
+  const uint16_t ice = rgb(242, 240, 255);
+  const uint16_t skyTop = rgb(15, 8, 34);
+  const uint16_t skyMid = rgb(24, 10, 48);
+  const uint16_t skyLow = rgb(43, 13, 66);
+  const uint16_t halo = rgb(68, 22, 100);
+  const uint16_t floorBg = rgb(7, 4, 17);
+  const uint16_t grid = rgb(70, 28, 96);
 
-  M5Cardputer.Display.fillScreen(bg);
+  D.fillScreen(bg);
 
-  for (int x = 4; x < SCREEN_W; x += 12) {
-    int StreamStart = (x * 7) % (SCREEN_H / 2);
-    int StreamLen = 30 + ((x * 13) % 60);
+  // top rail: brand tag + tiny fork credit
+  drawTagBox(D, 8, 3, "BS-NEXT", pink, ink, 11);
+  D.setTextDatum(middle_right);
+  D.setTextColor(rgb(122, 197, 224));
+  D.drawString("// RYTHLAN FORK", SCREEN_W - 8, 9, 1);
+  D.fillRect(0, 17, SCREEN_W, 1, rgb(42, 24, 80));
+  D.fillRect(8, 17, 54, 1, pink);
+  D.fillRect(SCREEN_W - 80, 17, 72, 1, cyan);
 
-    for (int y = StreamStart; y < StreamStart + StreamLen && y < SCREEN_H;
-         y += 6) {
-      uint16_t dotColor = (y < StreamStart + 12)
-                              ? mGreen1
-                              : ((y < StreamStart + 35) ? mGreen2 : mGreen3);
+  // night sky: blocky bands + pixel stars
+  D.fillRect(0, 18, SCREEN_W, 22, skyTop);
+  D.fillRect(0, 40, SCREEN_W, 24, skyMid);
+  D.fillRect(0, 64, SCREEN_W, 30, skyLow);
+  D.fillRect(20, 23, 1, 1, rgb(90, 76, 140));
+  D.fillRect(61, 21, 2, 1, rgb(168, 72, 140));
+  D.fillRect(94, 26, 1, 1, rgb(90, 170, 200));
+  D.fillRect(139, 22, 1, 1, rgb(90, 76, 140));
+  D.fillRect(226, 24, 1, 1, rgb(90, 170, 200));
+  D.fillRect(222, 43, 2, 1, rgb(168, 72, 140));
+  D.fillRect(228, 64, 1, 1, rgb(90, 76, 140));
+  D.fillRect(224, 74, 1, 1, rgb(90, 170, 200));
 
-      M5Cardputer.Display.drawFastVLine(x, y, 3, dotColor);
+  // blocky synthwave sun
+  const int sunX = 188, sunY = 54;
+  for (int dy = -27; dy <= 27; dy++) {
+    int hw = 0;
+    while ((hw + 1) * (hw + 1) + dy * dy <= 27 * 27)
+      hw++;
+    hw &= ~1;
+    D.fillRect(sunX - hw, sunY + dy, hw * 2 + 1, 1, halo);
+  }
+  for (int dy = -24; dy <= 24; dy++) {
+    int hw = 0;
+    while ((hw + 1) * (hw + 1) + dy * dy <= 24 * 24)
+      hw++;
+    hw &= ~1;
+    if (dy >= 2) {
+      int slit = (dy - 2) % 6;
+      if (slit == 0 || slit == 1)
+        continue;
     }
+    uint16_t col;
+    if (dy < -10)
+      col = rgb(255, 72, 172);
+    else if (dy < 0)
+      col = rgb(255, 98, 152);
+    else if (dy < 8)
+      col = rgb(255, 132, 136);
+    else if (dy < 15)
+      col = rgb(255, 166, 118);
+    else
+      col = rgb(255, 205, 118);
+    D.fillRect(sunX - hw, sunY + dy, hw * 2 + 1, 1, col);
   }
 
-  M5Cardputer.Display.fillRect(0, 22, 240, 2, mGreen2);
-  M5Cardputer.Display.fillRect(0, 23, 120, 2, mGreen3);
-  M5Cardputer.Display.fillRect(18, 44, 80, 1, magenta);
-  M5Cardputer.Display.fillRect(140, 44, 60, 1, mGreen2);
-  M5Cardputer.Display.fillRect(0, 88, 240, 2, mGreen2);
-  M5Cardputer.Display.fillRect(60, 89, 180, 1, mGreen3);
-  M5Cardputer.Display.fillRect(10, 105, 50, 1, red);
-  M5Cardputer.Display.fillRect(180, 105, 40, 1, mGreen2);
+  // two-line pixel wordmark with cyan/magenta split
+  D.setTextSize(2, 2);
+  D.setTextDatum(middle_left);
+  const char *titleLines[2] = {"BROKEN", "SIGNAL"};
+  const int titleY[2] = {42, 70};
+  for (int i = 0; i < 2; i++) {
+    D.setTextColor(pink);
+    D.drawString(titleLines[i], 18, titleY[i] + 2, 2);
+    D.setTextColor(cyan);
+    D.drawString(titleLines[i], 14, titleY[i] - 2, 2);
+    D.setTextColor(ice);
+    D.drawString(titleLines[i], 16, titleY[i], 2);
+  }
+  D.setTextSize(1, 1);
 
-  M5Cardputer.Display.drawRect(0, 0, SCREEN_W, SCREEN_H, mGreen2);
-  M5Cardputer.Display.drawRect(2, 2, SCREEN_W - 4, SCREEN_H - 4, mGreen3);
+  // title underline + NEXT badge
+  D.fillRect(16, 86, 56, 2, pink);
+  D.fillRect(76, 86, 24, 2, cyan);
+  D.fillRect(104, 86, 16, 2, violet);
+  int nextW = textW("NEXT", 1) + 10;
+  drawTagBox(D, sunX - nextW / 2, 82, "NEXT", cyan, ink, 11);
 
-  M5Cardputer.Display.drawFastHLine(0, 0, 10, cyan);
-  M5Cardputer.Display.drawFastVLine(0, 0, 10, cyan);
-  M5Cardputer.Display.drawFastHLine(SCREEN_W - 10, 0, 10, cyan);
-  M5Cardputer.Display.drawFastVLine(SCREEN_W - 1, 0, 10, cyan);
-  M5Cardputer.Display.drawFastHLine(0, SCREEN_H - 1, 10, cyan);
-  M5Cardputer.Display.drawFastVLine(0, SCREEN_H - 10, 10, cyan);
-  M5Cardputer.Display.drawFastHLine(SCREEN_W - 10, SCREEN_H - 1, 10, cyan);
-  M5Cardputer.Display.drawFastVLine(SCREEN_W - 1, SCREEN_H - 10, 10, cyan);
+  // neon horizon + perspective grid floor
+  D.fillRect(0, 94, SCREEN_W, 1, cyan);
+  D.fillRect(0, 95, SCREEN_W, 1, pink);
+  D.fillRect(0, 96, SCREEN_W, 24, floorBg);
+  D.fillRect(0, 99, SCREEN_W, 1, rgb(124, 38, 116));
+  D.fillRect(0, 103, SCREEN_W, 1, rgb(96, 32, 106));
+  D.fillRect(0, 108, SCREEN_W, 1, grid);
+  D.fillRect(0, 114, SCREEN_W, 1, rgb(52, 24, 82));
+  for (int i = 0; i <= 8; i++)
+    D.drawLine(120, 96, i * 30, 119, i == 4 ? rgb(104, 36, 116) : grid);
 
-  M5Cardputer.Display.setTextDatum(middle_left);
-  M5Cardputer.Display.setTextColor(mGreen2);
-  M5Cardputer.Display.drawString("// SYS:BOOT //", 8, 10, 1);
-
-  M5Cardputer.Display.setTextDatum(middle_right);
-  M5Cardputer.Display.setTextColor(red);
-  M5Cardputer.Display.drawString("ERR_SIG", SCREEN_W - 8, 10, 1);
-
-  int titleY1 = 46;
-  int titleY2 = 68;
-  int titleY3 = 90;
-  M5Cardputer.Display.setTextDatum(middle_center);
-
-  M5Cardputer.Display.setTextColor(mGreen3);
-  M5Cardputer.Display.drawString("BROKEN", SCREEN_W / 2 - 2, titleY1, 4);
-  M5Cardputer.Display.setTextColor(magenta);
-  M5Cardputer.Display.drawString("BROKEN", SCREEN_W / 2 + 1, titleY1, 4);
-  M5Cardputer.Display.setTextColor(rgb(230, 255, 235));
-  M5Cardputer.Display.drawString("BROKEN", SCREEN_W / 2, titleY1, 4);
-
-  M5Cardputer.Display.setTextColor(mGreen3);
-  M5Cardputer.Display.drawString("SIGNAL", SCREEN_W / 2 - 1, titleY2, 4);
-  M5Cardputer.Display.setTextColor(cyan);
-  M5Cardputer.Display.drawString("SIGNAL", SCREEN_W / 2 + 1, titleY2, 4);
-  M5Cardputer.Display.setTextColor(rgb(200, 255, 210));
-  M5Cardputer.Display.drawString("SIGNAL", SCREEN_W / 2, titleY2, 4);
-
-  M5Cardputer.Display.setTextColor(magenta);
-  M5Cardputer.Display.drawString("NEXT", SCREEN_W / 2 - 1, titleY3, 4);
-  M5Cardputer.Display.setTextColor(mGreen2);
-  M5Cardputer.Display.drawString("NEXT", SCREEN_W / 2 + 1, titleY3, 4);
-  M5Cardputer.Display.setTextColor(yellow);
-  M5Cardputer.Display.drawString("NEXT", SCREEN_W / 2, titleY3, 4);
-
-  M5Cardputer.Display.setTextColor(mGreen1);
-  M5Cardputer.Display.drawString(statusLine, SCREEN_W / 2, SCREEN_H - 12, 1);
+  // status bar
+  D.fillRect(0, 120, SCREEN_W, 15, bg);
+  D.fillRect(0, 120, SCREEN_W, 1, rgb(70, 28, 102));
+  D.fillRect(8, 120, 32, 1, pink);
+  D.fillRect(SCREEN_W - 40, 120, 32, 1, cyan);
+  D.setTextDatum(middle_center);
+  D.setTextColor(rgb(208, 230, 250));
+  D.drawString(statusLine, SCREEN_W / 2, 128, 1);
 }
 void drawAll() {
   if (usbMode) {
