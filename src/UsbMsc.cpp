@@ -436,6 +436,7 @@ void enterUsbMode() {
   }
 
   usbModeFromRadio = webRadioMode;
+  fullPlayerMode = false;
   purgeAudioPlayerMemory(); // stopAudio + free folder/items memory
   if (webRadioMode)
     stopRadioStream();

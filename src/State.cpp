@@ -21,6 +21,7 @@ int currentTrack = -1;
 int selectedItem = 0;
 bool isPlaying = false;
 bool isPaused = false;
+bool fullPlayerMode = false;
 uint8_t repeatMode = 2;
 bool shuffleOn = false;
 uint8_t volume = 128;

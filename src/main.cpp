@@ -131,28 +131,43 @@ void loop() {
       return;
     }
 
-    if (ks.enter)
-      enterItem(selectedItem);
-    if (ks.del)
-      goBack();
+    if (fullPlayerMode) {
+      if (ks.del) {
+        fullPlayerMode = false;
+        drawAll();
+        return;
+      }
+    } else {
+      if (ks.enter)
+        enterItem(selectedItem);
+      if (ks.del)
+        goBack();
+    }
 
     for (auto c : ks.word) {
       switch (c) {
       case ';':
-        if (!items.empty()) {
+        if (fullPlayerMode) {
+          stepFullTrack(-1);
+        } else if (!items.empty()) {
           selectedItem =
               (selectedItem - 1 + (int)items.size()) % (int)items.size();
           drawTrackList();
         }
         break;
       case '.':
-        if (!items.empty()) {
+        if (fullPlayerMode) {
+          stepFullTrack(1);
+        } else if (!items.empty()) {
           selectedItem = (selectedItem + 1) % (int)items.size();
           drawTrackList();
         }
         break;
       case ',':
-        if (isPlaying || isPaused) {
+        if (fullPlayerMode) {
+          if (isPlaying || isPaused)
+            seekTrack(-(int)seekSeconds * 1000);
+        } else if (isPlaying || isPaused) {
           seekTrack(-(int)seekSeconds * 1000);
         } else if (folderPage > 0) {
           stopAudio();
@@ -165,7 +180,10 @@ void loop() {
         }
         break;
       case '/':
-        if (isPlaying || isPaused) {
+        if (fullPlayerMode) {
+          if (isPlaying || isPaused)
+            seekTrack((int)seekSeconds * 1000);
+        } else if (isPlaying || isPaused) {
           seekTrack((int)seekSeconds * 1000);
         } else {
           int total = allFolders[currentFolderIdx].totalItems;
@@ -202,14 +220,20 @@ void loop() {
         M5Cardputer.Speaker.setVolume(volume);
         settingsDirty = true;
         settingsDirtyMs = millis();
-        drawStatus();
+        if (fullPlayerMode)
+          drawFullPlayer();
+        else
+          drawStatus();
         break;
       case '-':
         volume = (uint8_t)max(0, (int)volume - 10);
         M5Cardputer.Speaker.setVolume(volume);
         settingsDirty = true;
         settingsDirtyMs = millis();
-        drawStatus();
+        if (fullPlayerMode)
+          drawFullPlayer();
+        else
+          drawStatus();
         break;
       case '1':
         setTheme(0);
@@ -228,6 +252,10 @@ void loop() {
         break;
       case '6':
         setTheme(5);
+        break;
+      case 'f':
+      case 'F':
+        toggleFullPlayer();
         break;
       case 'r':
       case 'R':
@@ -266,10 +294,10 @@ void loop() {
   }
 
   static unsigned long lastDraw = 0;
-  if (screenOn && !helpVisible && !settingsMenuVisible &&
+  static unsigned long lastElapsedSec = 0xFFFFFFFFUL;
+  if (screenOn && !helpVisible && !settingsMenuVisible && !toastActive &&
       millis() - lastDraw >= 500) {
     lastDraw = millis();
-    cursorVisible = !cursorVisible;
 
     if (usbMode) {
       // Refresh only when host/eject state actually changes.
@@ -282,37 +310,22 @@ void loop() {
       }
     } else if (debugOverlayVisible) {
       drawDebug();
-    } else if (webRadioMode) {
-      bool overlayOpen = wifiOverlayVisible || wifiPassOverlayVisible ||
-                         addUrlOverlayVisible || addNameOverlayVisible ||
-                         removeConfirmVisible;
-      if (!overlayOpen) {
-        if (radioIsPlaying) {
-          drawRadioHeader();
+    } else if (!webRadioMode && !isScanning) {
+      if (isPlaying) {
+        unsigned long elapsed = pausedElapsedMs + (millis() - trackStartMs);
+        if (elapsed > trackDurationMs && trackDurationMs > 0)
+          elapsed = trackDurationMs;
+        unsigned long sec = elapsed / 1000;
+        if (sec != lastElapsedSec) {
+          lastElapsedSec = sec;
+          if (fullPlayerMode)
+            drawFullPlayer();
+          else
+            drawStatus();
         }
-        if (themeIdx == 1 && radioCount > 0) {
-          if (!radioIsPlaying)
-            drawRadioHeader();
-          int visIdx = radioSelected - radioScrollTop;
-          if (visIdx >= 0 && visIdx < VISIBLE_TRACKS) {
-            int y = LIST_Y + visIdx * LIST_ITEM_H;
-            uint16_t cur = cursorVisible ? T->accent1 : T->bg;
-            M5Cardputer.Display.fillRect(SCREEN_W - 7 - 8, y + 3, 5,
-                                         LIST_ITEM_H - 6, cur);
-          }
-        }
+      } else {
+        lastElapsedSec = 0xFFFFFFFFUL;
       }
-    } else {
-      bool terminalNeedsBlink =
-          (themeIdx == 1) &&
-          (isPlaying || isPaused ||
-           (selectedItem >= 0 && selectedItem < (int)items.size() &&
-            !items[selectedItem].isFolder));
-      bool headerNeedsBlink = terminalNeedsBlink || isPlaying;
-      if (headerNeedsBlink)
-        drawHeader();
-      if (isPlaying)
-        drawStatus();
     }
   }
 
@@ -329,6 +342,8 @@ void loop() {
         drawUsbAll();
       else if (webRadioMode)
         drawRadioHeader();
+      else if (fullPlayerMode)
+        drawFullPlayer();
       else
         drawHeader();
     }
@@ -348,6 +363,8 @@ void loop() {
         drawUsbAll();
       else if (webRadioMode)
         drawRadioStatus();
+      else if (fullPlayerMode)
+        drawFullPlayer();
       else
         drawStatus();
     }

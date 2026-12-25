@@ -36,6 +36,7 @@ extern int currentTrack;
 extern int selectedItem;
 extern bool isPlaying;
 extern bool isPaused;
+extern bool fullPlayerMode;
 extern uint8_t repeatMode;
 extern bool shuffleOn;
 extern uint8_t volume;

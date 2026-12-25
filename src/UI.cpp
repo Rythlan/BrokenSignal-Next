@@ -5,6 +5,159 @@
 #include "UsbMsc.h"
 #include "Utils.h"
 
+static int textW(const char *s, uint8_t font) {
+  const lgfx::v1::IFont *f = (font == 2)
+                                 ? (const lgfx::v1::IFont *)&fonts::Font2
+                                 : (const lgfx::v1::IFont *)&fonts::Font0;
+  return M5Cardputer.Display.textWidth(s, f);
+}
+static int textW(const String &s, uint8_t font) {
+  return textW(s.c_str(), font);
+}
+
+static String fitText(const String &s, uint8_t font, int maxW) {
+  if (maxW <= 0)
+    return String();
+  if (textW(s, font) <= maxW)
+    return s;
+  String t = s;
+  while (t.length() > 0) {
+    String cand = t + ">";
+    if (textW(cand, font) <= maxW)
+      return cand;
+    t.remove(t.length() - 1, 1);
+  }
+  return String(">");
+}
+
+static String prettyTitle(String s) {
+  String orig = s;
+  int dot = s.lastIndexOf('.');
+  if (dot > 0)
+    s = s.substring(0, dot);
+  int i = 0;
+  while (i < (int)s.length() && s[i] >= '0' && s[i] <= '9')
+    i++;
+  if (i > 0) {
+    int j = i;
+    while (j < (int)s.length() && (s[j] == '_' || s[j] == '-' || s[j] == ' '))
+      j++;
+    if (j > i)
+      s = s.substring(j);
+  }
+  s.replace('_', ' ');
+  s.trim();
+  if (s.length() == 0)
+    s = orig;
+  return s;
+}
+
+template <typename G>
+static void boxRect(G &g, int x, int y, int w, int h, uint16_t col) {
+  g.fillRect(x, y, w, 1, col);
+  g.fillRect(x, y + h - 1, w, 1, col);
+  g.fillRect(x, y + 1, 1, h - 2, col);
+  g.fillRect(x + w - 1, y + 1, 1, h - 2, col);
+}
+
+template <typename G>
+static int drawTagBox(G &g, int x, int y, const char *label, uint16_t bg,
+                      uint16_t fg, int h = 12) {
+  int w = textW(label, 1) + 10;
+  g.fillRect(x, y, w, h, bg);
+  g.setTextDatum(middle_center);
+  g.setTextColor(fg);
+  g.drawString(label, x + w / 2, y + h / 2, 1);
+  return w;
+}
+
+template <typename G>
+static int drawOutlineTag(G &g, int x, int y, const char *label,
+                          uint16_t border, uint16_t fg) {
+  int w = textW(label, 1) + 10;
+  boxRect(g, x, y, w, 12, border);
+  g.setTextDatum(middle_center);
+  g.setTextColor(fg);
+  g.drawString(label, x + w / 2, y + 6, 1);
+  return w;
+}
+
+template <typename G>
+static void drawProgressBar(G &g, int x, int y, int w, int h, float prog) {
+  g.fillRect(x, y, w, h, T->barBg);
+  int fw = (int)(w * prog + 0.5f);
+  if (fw > w)
+    fw = w;
+  if (fw > 0) {
+    g.fillRect(x, y, fw, h, T->accent1);
+    if (fw >= 2)
+      g.fillRect(x + fw - 2, y, 2, h, T->accent2);
+  }
+}
+
+static int wrapTitle(const String &text, int maxW, String lines[2]) {
+  lines[0] = "";
+  lines[1] = "";
+  int len = (int)text.length();
+  int pos = 0;
+  while (pos < len) {
+    while (pos < len && text[pos] == ' ')
+      pos++;
+    int start = pos;
+    while (pos < len && text[pos] != ' ')
+      pos++;
+    if (pos == start)
+      break;
+    String word = text.substring(start, pos);
+    if (lines[0].length() == 0) {
+      lines[0] = word;
+    } else if (textW(lines[0] + " " + word, 2) <= maxW) {
+      lines[0] += " ";
+      lines[0] += word;
+    } else if (lines[1].length() == 0) {
+      lines[1] = word;
+    } else {
+      lines[1] += " ";
+      lines[1] += word;
+    }
+  }
+  if (lines[0].length() == 0)
+    return 0;
+  lines[0] = fitText(lines[0], 2, maxW);
+  if (lines[1].length() > 0) {
+    lines[1] = fitText(lines[1], 2, maxW);
+    return 2;
+  }
+  return 1;
+}
+
+static int fullTrackIndex() {
+  int n = (int)items.size();
+  if (currentTrack >= 0 && currentTrack < n && !items[currentTrack].isFolder)
+    return currentTrack;
+  if (selectedItem >= 0 && selectedItem < n && !items[selectedItem].isFolder)
+    return selectedItem;
+  return -1;
+}
+
+static int countTracks() {
+  int n = 0;
+  for (int i = 0; i < (int)items.size(); i++)
+    if (!items[i].isFolder)
+      n++;
+  return n;
+}
+
+static int trackOrdinal(int idx) {
+  int n = 0;
+  for (int i = 0; i <= idx && i < (int)items.size(); i++)
+    if (!items[i].isFolder)
+      n++;
+  return n;
+}
+
+static int listRowH(const BrowserItem &it) { return it.isFolder ? 11 : 14; }
+
 void drawSplash(const char *statusLine) {
   uint16_t bg = rgb(2, 6, 4);
   uint16_t mGreen1 = rgb(0, 255, 65);
@@ -98,6 +251,11 @@ void drawAll() {
     drawRadioAll();
     return;
   }
+  if (fullPlayerMode) {
+    drawFullPlayer();
+    pumpAudio();
+    return;
+  }
   drawHeader();
   pumpAudio();
   drawTrackList();
@@ -111,13 +269,15 @@ void showHdrMsg(const char *msg) {
   hdrMsgEnd = millis() + 1000;
   if (webRadioMode)
     drawRadioHeader();
+  else if (fullPlayerMode)
+    drawFullPlayer();
   else
     drawHeader();
 }
 
 void showToast() {
   int tw = SCREEN_W - 40, th = 18, tx = 20, ty = (SCREEN_H - th) / 2;
-  M5Cardputer.Display.fillRoundRect(tx, ty, tw, th, 3, T->accent1);
+  M5Cardputer.Display.fillRect(tx, ty, tw, th, T->accent1);
   M5Cardputer.Display.setTextColor(T->bg);
   M5Cardputer.Display.setTextDatum(middle_center);
   M5Cardputer.Display.drawString(T->name, SCREEN_W / 2, ty + th / 2, 1);
@@ -169,17 +329,23 @@ void wakeScreen() {
 
 void drawHeader() {
 #define D headerCanvas
-  D.fillRect(0, 0, SCREEN_W, HEADER_H, T->hdrBg);
+  D.fillRect(0, 0, SCREEN_W, HEADER_H, T->bg);
 
-  String name;
-  if (currentTrack >= 0 && currentTrack < (int)items.size())
-    name = shortName(items[currentTrack].path, 22);
-  else if (viewFolder == "__RECENT__")
-    name = "RECENT";
-  else if (viewFolder != "/Music")
-    name = folderName(viewFolder, 24);
-  else
-    name = "---";
+  bool hasTrack = (currentTrack >= 0 && currentTrack < (int)items.size() &&
+                   !items[currentTrack].isFolder);
+  const char *tag;
+  uint16_t tagBg;
+  if (isPlaying) {
+    tag = "PLAYING";
+    tagBg = T->accent1;
+  } else if (isPaused) {
+    tag = "PAUSED";
+    tagBg = T->textMid;
+  } else {
+    tag = "STOPPED";
+    tagBg = T->textMid;
+  }
+  drawTagBox(D, 8, 3, tag, tagBg, T->bg, 10);
 
   int trackCount = 0, trackPos = 0;
   for (int i = 0; i < (int)items.size(); i++) {
@@ -189,360 +355,159 @@ void drawHeader() {
         trackPos = trackCount;
     }
   }
-  char countStr[12];
-  snprintf(countStr, sizeof(countStr), "%d/%d", trackPos, trackCount);
-  uint16_t stateCol =
-      isPlaying ? T->accent1 : (isPaused ? T->accent2 : T->textDim);
-
-  if (themeIdx == 0) {
-    D.fillRect(0, 0, 3, HEADER_H, T->accent1);
-    const char *icon = isPlaying ? ">" : (isPaused ? "||" : "-");
-    uint16_t iconCol = (isPlaying && !cursorVisible) ? T->hdrBg : stateCol;
-    D.setTextDatum(middle_left);
-    D.setTextColor(iconCol);
-    D.drawString(icon, 8, 7, 1);
-
-    D.setTextColor(T->textDim);
-    String subline;
-    if (!isPlaying && !isPaused && currentFolderIdx != 0)
-      subline =
-          "/ " + (isRecentView ? String("RECENT") : folderName(viewFolder, 18));
-    else
-      subline = isPlaying ? "// PLAYING NOW //"
-                          : (isPaused ? "// PAUSED //" : "// STOPPED //");
-    D.drawString(subline, 20, 7, 1);
-
-    D.setTextColor(T->accent3);
+  if (trackCount > 0) {
+    char countStr[12];
+    snprintf(countStr, sizeof(countStr), "%d/%d", trackPos, trackCount);
     D.setTextDatum(middle_right);
-    D.drawString(countStr, SCREEN_W - 4, 7, 1);
     D.setTextColor(T->textDim);
-    D.drawString("H", SCREEN_W - 4 - (int)strlen(countStr) * 6 - 8, 7, 1);
-
-    D.setTextColor(T->accent2);
-    D.setTextDatum(middle_left);
-    D.drawString(name, 8, 22, 2);
-
-    D.drawFastHLine(3, HEADER_H - 2, SCREEN_W - 3, T->accent1);
-    D.drawFastHLine(3, HEADER_H - 1, SCREEN_W - 3, T->textDim);
-
-    D.drawFastHLine(0, 0, 6, T->accent1);
-    D.drawFastVLine(0, 0, 6, T->accent1);
-    D.drawFastHLine(SCREEN_W - 6, 0, 6, T->accent1);
-    D.drawFastVLine(SCREEN_W - 1, 0, 6, T->accent1);
-  } else if (themeIdx == 1) {
-    D.setTextDatum(middle_left);
-    D.setTextColor(T->textDim);
-    D.drawString("BRKN_SIGNAL //", 4, 7, 1);
-    D.setTextColor(stateCol);
-    String stateTag;
-    if (!isPlaying && !isPaused && currentFolderIdx != 0)
-      stateTag = isRecentView ? "RECENT" : folderName(viewFolder, 10);
-    else
-      stateTag = isPlaying ? "PLAYING" : (isPaused ? "PAUSED" : "STOPPED");
-    D.drawString(stateTag, 110, 7, 1);
-
-    D.setTextColor(T->accent2);
-    D.setTextDatum(middle_right);
-    char csBracketed[16];
-    snprintf(csBracketed, sizeof(csBracketed), "[%s]", countStr);
-    D.drawString(csBracketed, SCREEN_W - 4, 7, 1);
-    D.setTextColor(T->textDim);
-    int counterW = ((int)strlen(countStr) + 2) * 6 + 8;
-    D.drawString("H", SCREEN_W - 4 - counterW, 7, 1);
-
-    const int CUR_X = 4, CUR_W = 5, CUR_GAP = 3;
-    D.fillRect(CUR_X, 16, CUR_W, 10, cursorVisible ? T->accent1 : T->hdrBg);
-
-    D.setTextColor(T->accent1);
-    D.setTextDatum(middle_left);
-    D.drawString(name, CUR_X + CUR_W + CUR_GAP, 22, 2);
-
-    for (int x = 0; x < SCREEN_W; x += 5)
-      D.drawFastHLine(x, HEADER_H - 1, 3, T->textDim);
-  } else {
-    D.fillRect(0, 0, 3, HEADER_H, T->accent1);
-    D.drawFastVLine(0, 0, HEADER_H / 2, T->accent2);
-
-    for (int row = 0; row < HEADER_H; row++) {
-      int lx = SCREEN_W - 36 + row / 4;
-      if (lx < SCREEN_W)
-        D.drawPixel(lx, row, T->textDim);
-    }
-
-    D.setTextDatum(middle_left);
-    D.setTextColor(stateCol);
-    if (isPlaying) {
-      uint16_t dotCol = cursorVisible ? stateCol : T->hdrBg;
-      D.setTextColor(dotCol);
-      D.drawString("*", 8, 7, 1);
-      D.setTextColor(stateCol);
-      D.drawString("NOW PLAYING", 18, 7, 1);
-    } else if (!isPaused && currentFolderIdx != 0) {
-      D.setTextColor(T->textDim);
-      D.drawString(
-          "/ " + (isRecentView ? String("RECENT") : folderName(viewFolder, 14)),
-          8, 7, 1);
-    } else {
-      D.drawString(isPaused ? "* PAUSED" : "* STOPPED", 8, 7, 1);
-    }
-
-    D.setTextColor(T->accent1);
-    D.setTextDatum(middle_right);
-    D.drawString(countStr, SCREEN_W - 4, 7, 1);
-    D.setTextColor(T->textDim);
-    D.drawString("H", SCREEN_W - 4 - (int)strlen(countStr) * 6 - 8, 7, 1);
-
-    D.setTextColor(T->textBright);
-    D.setTextDatum(middle_left);
-    D.drawString(name, 8, 22, 2);
-
-    D.drawFastHLine(3, HEADER_H - 1, SCREEN_W - 3, T->textDim);
+    D.drawString(countStr, SCREEN_W - 8, 10, 1);
   }
+
+  String title;
+  if (hasTrack)
+    title = prettyTitle(items[currentTrack].label);
+  else if (isRecentView || viewFolder == "__RECENT__")
+    title = "RECENT";
+  else
+    title = folderName(viewFolder, 32);
+  title = fitText(title, 2, SCREEN_W - 16);
+  D.setTextDatum(middle_left);
+  D.setTextColor(T->textBright);
+  D.drawString(title, 8, 22, 2);
 
   if (hdrMsgEnd > 0 && millis() < hdrMsgEnd) {
+    int mw = textW(hdrMsg, 1) + 6;
+    D.fillRect(SCREEN_W - mw - 2, 15, mw + 2, 14, T->bg);
     D.setTextDatum(middle_right);
     D.setTextColor(T->accent2);
-    D.drawString(hdrMsg, SCREEN_W - 4, 22, 1);
+    D.drawString(hdrMsg, SCREEN_W - 6, 22, 1);
   }
 
-  if (themeIdx == 3) {
-    D.drawFastHLine(0, HEADER_H - 2, SCREEN_W, T->accent2);
-    D.drawFastHLine(0, HEADER_H - 1, SCREEN_W, rgb(0, 80, 70));
-  } else if (themeIdx == 4) {
-    D.drawFastHLine(0, HEADER_H - 1, SCREEN_W, T->accent1);
-  }
-
+  D.fillRect(0, HEADER_H - 1, SCREEN_W, 1, T->barBg);
   headerCanvas.pushSprite(0, 0);
 #undef D
 }
 
-void drawTrackList() {
-  int listH = VISIBLE_TRACKS * LIST_ITEM_H;
-  if (items.empty()) {
-    M5Cardputer.Display.fillRect(0, HEADER_H, SCREEN_W, STATUS_Y - HEADER_H,
-                                 T->bg);
+static void drawListRow(int idx, int y, int h, int tNum) {
+  auto &D = M5Cardputer.Display;
+  const BrowserItem &it = items[idx];
+  bool sel = (idx == selectedItem);
+  bool play = (!it.isFolder && idx == currentTrack);
+  bool pag = (it.path == "__PREV__" || it.path == "__MORE__");
+  D.fillRect(0, y, SCREEN_W, h, sel ? T->selRow : T->bg);
+  if (play)
+    D.fillRect(0, y, 3, h, T->accent1);
+  else if (sel)
+    D.fillRect(0, y, 3, h, T->accent2);
+  int mid = y + h / 2;
+  if (pag) {
+    D.setTextDatum(middle_center);
+    D.setTextColor(sel ? T->accent2 : T->textMid);
+    D.drawString(it.label, SCREEN_W / 2, mid, 1);
     return;
   }
-
-  int top = selectedItem - VISIBLE_TRACKS / 2;
-  top = max(0, min(top, (int)items.size() - VISIBLE_TRACKS));
-  if (top < 0)
-    top = 0;
-
-  int sbW = (themeIdx == 1) ? 7 : 3;
-
-  M5Cardputer.Display.fillRect(SCREEN_W - 7, LIST_Y, 7,
-                               VISIBLE_TRACKS * LIST_ITEM_H, T->bg);
-
-  int visibleCount = min(VISIBLE_TRACKS, (int)items.size() - top);
-  for (int i = visibleCount; i < VISIBLE_TRACKS; i++) {
-    int y = LIST_Y + i * LIST_ITEM_H;
-    M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H, T->bg);
+  if (it.isFolder) {
+    D.setTextDatum(middle_left);
+    D.setTextColor(sel ? T->accent2 : T->accent3);
+    D.drawString("/", 10, mid, 1);
+    String lbl = fitText(it.label, 1, SCREEN_W - 28);
+    D.setTextColor(T->accent3);
+    D.drawString(lbl, 20, mid, 1);
+  } else {
+    D.setTextDatum(middle_left);
+    char num[4];
+    snprintf(num, sizeof(num), "%02d", tNum);
+    D.setTextColor(play ? T->accent1 : T->textDim);
+    D.drawString(num, 10, mid, 1);
+    String lbl = fitText(it.label, 1, SCREEN_W - 34);
+    D.setTextColor(play ? T->accent1 : (sel ? T->textBright : T->textMid));
+    D.drawString(lbl, 28, mid, 1);
   }
-  M5Cardputer.Display.drawFastHLine(0, HEADER_H, SCREEN_W, T->bg);
-  M5Cardputer.Display.drawFastHLine(0, STATUS_Y - 1, SCREEN_W, T->bg);
+}
 
-  uint16_t folderCol = T->accent3;
-  uint16_t folderSelCol = T->accent2;
-  if (themeIdx == 1 || themeIdx == 2) {
-    folderCol = T->accent2;
-    folderSelCol = T->accent1;
+void drawTrackList() {
+  auto &D = M5Cardputer.Display;
+  const int areaY = LIST_Y;
+  const int areaH = STATUS_Y - areaY;
+  D.fillRect(0, HEADER_H, SCREEN_W, STATUS_Y - HEADER_H, T->bg);
+  int n = (int)items.size();
+  if (n == 0)
+    return;
+
+  int totalH = 0;
+  for (int i = 0; i < n; i++)
+    totalH += listRowH(items[i]);
+
+  int sel = selectedItem;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= n)
+    sel = n - 1;
+
+  int top = 0;
+  if (totalH > areaH) {
+    int selY = 0;
+    for (int i = 0; i < sel; i++)
+      selY += listRowH(items[i]);
+    int selH = listRowH(items[sel]);
+    top = selY - (areaH - selH) / 2;
+    int maxTop = totalH - areaH;
+    if (top < 0)
+      top = 0;
+    if (top > maxTop)
+      top = maxTop;
+    int k = 0, kY = 0, yy = 0;
+    for (int i = 0; i < n; i++) {
+      if (yy <= top) {
+        k = i;
+        kY = yy;
+      } else {
+        break;
+      }
+      yy += listRowH(items[i]);
+    }
+    while (k < n - 1 && selY + selH - kY > areaH) {
+      kY += listRowH(items[k]);
+      k++;
+    }
+    top = kY;
   }
 
-  int tNumPrefix[64] = {};
-  for (int i = 0; i < (int)items.size() && i < 63; i++)
-    tNumPrefix[i + 1] = tNumPrefix[i] + (items[i].isFolder ? 0 : 1);
+  int tNum = 0;
+  int startIdx = 0;
+  int rowY = 0;
+  if (totalH > areaH) {
+    for (int i = 0; i < n; i++) {
+      if (rowY >= top) {
+        startIdx = i;
+        break;
+      }
+      if (!items[i].isFolder)
+        tNum++;
+      rowY += listRowH(items[i]);
+    }
+  }
 
-  for (int i = 0; i < VISIBLE_TRACKS; i++) {
-    int idx = top + i;
-    if (idx >= (int)items.size())
+  D.setClipRect(0, areaY, SCREEN_W, areaH);
+  int y = areaY + (rowY - top);
+  for (int i = startIdx; i < n; i++) {
+    int h = listRowH(items[i]);
+    if (y >= STATUS_Y)
       break;
-
-    int y = LIST_Y + i * LIST_ITEM_H;
-    bool sel = (idx == selectedItem);
-    bool play = (!items[idx].isFolder && idx == currentTrack);
-    bool isFolder = items[idx].isFolder;
-
-    bool isPagination =
-        (items[idx].path == "__PREV__" || items[idx].path == "__MORE__");
-    if (isPagination) {
-      M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H,
-                                   sel ? T->selRow : T->bg);
-      uint16_t pc = sel ? T->accent1 : T->textDim;
-      M5Cardputer.Display.setTextColor(pc);
-      M5Cardputer.Display.setTextDatum(middle_center);
-      M5Cardputer.Display.drawString(items[idx].label, SCREEN_W / 2,
-                                     y + LIST_ITEM_H / 2, 1);
-      M5Cardputer.Display.setTextDatum(middle_left);
-      continue;
-    }
-
-    if (themeIdx == 0) {
-      if (sel) {
-        M5Cardputer.Display.fillRect(0, y, SCREEN_W / 2, LIST_ITEM_H,
-                                     T->selRow);
-        M5Cardputer.Display.fillRect(SCREEN_W / 2, y, SCREEN_W / 2, LIST_ITEM_H,
-                                     T->bg);
-      } else if (isFolder) {
-        M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H,
-                                     rgb(14, 12, 4));
-      } else {
-        M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H, T->bg);
-      }
-      M5Cardputer.Display.drawFastHLine(0, y + LIST_ITEM_H - 1, SCREEN_W,
-                                        rgb(9, 21, 32));
-    } else if (themeIdx == 1) {
-      uint16_t rowBg = sel ? T->selRow : isFolder ? rgb(10, 8, 0) : T->bg;
-      M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H, rowBg);
-    } else {
-      if (sel) {
-        M5Cardputer.Display.fillRect(0, y, 80, LIST_ITEM_H, rgb(20, 16, 10));
-        M5Cardputer.Display.fillRect(80, y, SCREEN_W - 80, LIST_ITEM_H, T->bg);
-      } else if (isFolder) {
-        M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H,
-                                     rgb(14, 11, 4));
-      } else {
-        M5Cardputer.Display.fillRect(0, y, SCREEN_W, LIST_ITEM_H, T->bg);
-      }
-      M5Cardputer.Display.drawFastHLine(0, y + LIST_ITEM_H - 1, SCREEN_W,
-                                        T->textDim);
-    }
-
-    if (themeIdx == 0) {
-      if (play)
-        M5Cardputer.Display.fillRect(3, y, 3, LIST_ITEM_H, T->accent1);
-      else if (sel && isFolder)
-        M5Cardputer.Display.fillRect(3, y, 2, LIST_ITEM_H, folderSelCol);
-      else if (sel)
-        M5Cardputer.Display.fillRect(3, y, 2, LIST_ITEM_H, T->accent2);
-    } else if (themeIdx == 2) {
-      if (play)
-        M5Cardputer.Display.fillRect(3, y + 3, 3, LIST_ITEM_H - 6, T->accent1);
-      else if (sel && isFolder)
-        M5Cardputer.Display.fillRect(3, y + 3, 3, LIST_ITEM_H - 6,
-                                     folderSelCol);
-      if (sel) {
-        M5Cardputer.Display.drawFastHLine(SCREEN_W - sbW - 7, y + 3, 5,
-                                          T->accent2);
-        M5Cardputer.Display.drawFastVLine(SCREEN_W - sbW - 3, y + 3, 5,
-                                          T->accent2);
-      }
-    } else if (themeIdx == 3) {
-      if (play)
-        M5Cardputer.Display.fillRect(0, y, 3, LIST_ITEM_H, T->accent1);
-      else if (sel)
-        M5Cardputer.Display.fillRect(0, y, 3, LIST_ITEM_H, T->accent2);
-    } else if (themeIdx == 4) {
-      if (sel)
-        M5Cardputer.Display.drawFastVLine(0, y, LIST_ITEM_H, T->accent1);
-      if (play)
-        M5Cardputer.Display.drawFastVLine(1, y, LIST_ITEM_H, T->accent2);
-    }
-
-    int midY = y + LIST_ITEM_H / 2;
-
-    if (isFolder) {
-      if (themeIdx == 1) {
-        M5Cardputer.Display.setTextDatum(middle_left);
-        M5Cardputer.Display.setTextColor(sel ? folderSelCol : folderCol);
-        M5Cardputer.Display.drawString("#", 2, midY, 1);
-      }
-    } else {
-      if (themeIdx == 1) {
-        M5Cardputer.Display.setTextDatum(middle_left);
-        if (play) {
-          M5Cardputer.Display.setTextColor(T->accent1);
-          M5Cardputer.Display.drawString(">", 2, midY, 1);
-        } else if (sel) {
-          M5Cardputer.Display.setTextColor(T->accent2);
-          M5Cardputer.Display.drawString("|", 2, midY, 1);
-        }
-        M5Cardputer.Display.setTextColor(T->textDim);
-        int tNum = tNumPrefix[idx + 1];
-        char numBuf[4];
-        snprintf(numBuf, sizeof(numBuf), "%02d", tNum);
-        M5Cardputer.Display.drawString(numBuf, 12, midY, 1);
-      } else {
-        int tNum = tNumPrefix[idx + 1];
-        char numBuf[4];
-        snprintf(numBuf, sizeof(numBuf), "%02d", tNum);
-        uint16_t nc = (themeIdx == 4) ? T->textDim
-                      : play          ? T->accent1
-                                      : (sel ? T->accent2 : T->textDim);
-        M5Cardputer.Display.setTextColor(nc);
-        M5Cardputer.Display.setTextDatum(middle_left);
-        M5Cardputer.Display.drawString(numBuf, 8, midY, 1);
-      }
-    }
-
-    M5Cardputer.Display.setTextDatum(middle_left);
-    int nameX = (themeIdx == 1) ? 30 : 26;
-
-    if (isFolder) {
-      uint16_t fc = sel ? folderSelCol : folderCol;
-      M5Cardputer.Display.setTextColor(fc);
-      M5Cardputer.Display.drawString("/", nameX, midY, 1);
-      String lbl = items[idx].label;
-      int maxFolderChars = (themeIdx == 1) ? 32 : 33;
-      if ((int)lbl.length() > maxFolderChars)
-        lbl = lbl.substring(0, maxFolderChars - 1) + ">";
-      M5Cardputer.Display.setTextColor(fc);
-      M5Cardputer.Display.drawString(lbl, nameX + 10, midY, 1);
-    } else {
-      uint16_t nameCol;
-      if (themeIdx == 1)
-        nameCol = play ? T->accent1 : (sel ? T->accent2 : T->textMid);
-      else
-        nameCol = play ? T->accent1 : (sel ? T->textBright : T->textMid);
-      M5Cardputer.Display.setTextColor(nameCol);
-      String lbl = items[idx].label;
-      int maxTrackChars = (themeIdx == 1) ? 33 : (themeIdx == 2) ? 30 : 35;
-      if ((int)lbl.length() > maxTrackChars)
-        lbl = lbl.substring(0, maxTrackChars - 1) + ">";
-      M5Cardputer.Display.drawString(lbl, nameX, midY, 1);
-    }
-
-    if (themeIdx == 0 && play) {
-      uint16_t glowCol = rgb(80, 0, 40);
-      M5Cardputer.Display.drawFastHLine(0, y, SCREEN_W, glowCol);
-      M5Cardputer.Display.drawFastHLine(0, y + LIST_ITEM_H - 1, SCREEN_W,
-                                        glowCol);
-    }
-
-    if (themeIdx == 1 && sel && !isFolder) {
-      uint16_t cur = cursorVisible ? T->accent1 : T->bg;
-      M5Cardputer.Display.fillRect(SCREEN_W - sbW - 8, y + 3, 5,
-                                   LIST_ITEM_H - 6, cur);
-    }
-
-    if (themeIdx == 2 && !isFolder && items[idx].durationMs > 0) {
-      char dur[8];
-      {
-        unsigned long s = items[idx].durationMs / 1000;
-        snprintf(dur, sizeof(dur), "%02lu:%02lu", s / 60, s % 60);
-      }
-      M5Cardputer.Display.setTextDatum(middle_right);
-      M5Cardputer.Display.setTextColor(play ? T->accent1 : T->textDim);
-      M5Cardputer.Display.drawString(dur, SCREEN_W - sbW - 2, midY, 1);
-      M5Cardputer.Display.setTextDatum(middle_left);
-    }
+    if (!items[i].isFolder)
+      tNum++;
+    drawListRow(i, y, h, tNum);
+    y += h;
   }
+  D.clearClipRect();
 
-  if ((int)items.size() > VISIBLE_TRACKS) {
-    int sbH = listH;
-    int thH = max(5, sbH * VISIBLE_TRACKS / (int)items.size());
-    int thY =
-        LIST_Y + (sbH - thH) * top / max(1, (int)items.size() - VISIBLE_TRACKS);
-    int sbX = SCREEN_W - sbW;
-    if (themeIdx == 1) {
-      M5Cardputer.Display.drawFastVLine(sbX, LIST_Y, sbH, T->textDim);
-      M5Cardputer.Display.fillRect(sbX + 1, thY, sbW - 1, thH, T->textDim);
-      M5Cardputer.Display.drawRect(sbX + 1, thY, sbW - 1, thH, T->textMid);
-    } else {
-      M5Cardputer.Display.fillRect(sbX, LIST_Y, sbW, sbH, T->barBg);
-      M5Cardputer.Display.fillRect(sbX, thY, sbW, thH,
-                                   themeIdx == 2 ? T->accent2 : T->accent1);
-    }
+  if (totalH > areaH) {
+    int thH = max(10, areaH * areaH / totalH);
+    if (thH > areaH)
+      thH = areaH;
+    int thY = areaY + (areaH - thH) * top / max(1, totalH - areaH);
+    D.fillRect(SCREEN_W - 3, areaY, 3, areaH, T->barBg);
+    D.fillRect(SCREEN_W - 3, thY, 3, thH, T->textMid);
   }
 }
 
@@ -556,256 +521,174 @@ void drawStatus() {
                    : 0.0f;
   int volPct = (volume * 100) / 255;
 
-  statusCanvas.fillSprite(T->hdrBg);
+  auto &S = statusCanvas;
+  S.fillSprite(T->bg);
+  S.fillRect(0, 0, SCREEN_W, 1, T->barBg);
+  drawProgressBar(S, 8, 3, SCREEN_W - 16, 4, prog);
 
-  if (themeIdx == 0) {
-    const int BAR_X = 80, BAR_W = 112, BAR_H = 6;
-    const int BAR_Y = (STATUS_H - BAR_H) / 2;
+  S.setTextDatum(middle_left);
+  S.setTextColor(T->accent2);
+  S.drawString(formatTime(elapsed), 8, 12, 1);
 
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
+  char midBuf[24];
+  if (batteryLevel >= 0)
+    snprintf(midBuf, sizeof(midBuf), "VOL %d  BAT %d%%", volPct, batteryLevel);
+  else
+    snprintf(midBuf, sizeof(midBuf), "VOL %d  BAT --", volPct);
+  S.setTextDatum(middle_center);
+  S.setTextColor(T->textDim);
+  S.drawString(midBuf, SCREEN_W / 2, 12, 1);
 
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString(formatTime(elapsed), 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(formatTime(trackDurationMs), 42, STATUS_H / 2, 1);
+  S.setTextDatum(middle_right);
+  S.setTextColor(T->textDim);
+  S.drawString(formatTime(trackDurationMs), SCREEN_W - 8, 12, 1);
+  S.pushSprite(0, STATUS_Y);
+}
 
-    statusCanvas.fillRect(BAR_X, BAR_Y, BAR_W, BAR_H, T->barBg);
-    statusCanvas.drawRect(BAR_X, BAR_Y, BAR_W, BAR_H, rgb(14, 48, 64));
+void drawFullPlayer() {
+  auto &D = M5Cardputer.Display;
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->bg);
 
-    int fill = (int)(BAR_W * prog);
-    if (fill > 3) {
-      statusCanvas.fillRect(BAR_X, BAR_Y, fill - 2, BAR_H, T->accent1);
-      statusCanvas.fillRect(BAR_X + fill - 2, BAR_Y, 2, BAR_H, T->accent2);
-    } else if (fill > 0) {
-      statusCanvas.fillRect(BAR_X, BAR_Y, fill, BAR_H, T->accent1);
+  const char *tag =
+      isPlaying ? "NOW PLAYING" : (isPaused ? "PAUSED" : "STOPPED");
+  uint16_t tagBg = isPlaying ? T->accent1 : T->textMid;
+  drawTagBox(D, 8, 5, tag, tagBg, T->bg);
+
+  int volPct = (volume * 100) / 255;
+  int idx = fullTrackIndex();
+
+  if (idx < 0) {
+    int totalTracks = countTracks();
+    if (totalTracks > 0) {
+      char cs[12];
+      snprintf(cs, sizeof(cs), "0/%d", totalTracks);
+      D.setTextDatum(middle_right);
+      D.setTextColor(T->textDim);
+      D.drawString(cs, SCREEN_W - 8, 11, 1);
     }
-
-    char vbuf[8];
-    snprintf(vbuf, sizeof(vbuf), "VOL %d", volPct);
-    statusCanvas.setTextColor(T->accent3);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 6, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textMid);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 14, 1);
+    String msg = "NO TRACK SELECTED";
+    msg = fitText(msg, 2, SCREEN_W - 24);
+    D.setTextDatum(middle_center);
+    D.setTextColor(T->textBright);
+    D.drawString(msg, SCREEN_W / 2, 64, 2);
+    D.setTextColor(T->textDim);
+    D.drawString("SELECT A TRACK IN LIST", SCREEN_W / 2, 92, 1);
+    char fl[24];
+    if (batteryLevel >= 0)
+      snprintf(fl, sizeof(fl), "VOL %d  BAT %d%%", volPct, batteryLevel);
+    else
+      snprintf(fl, sizeof(fl), "VOL %d  BAT --", volPct);
+    D.setTextDatum(middle_left);
+    D.setTextColor(T->textDim);
+    D.drawString(fl, 8, 128, 1);
+    D.setTextDatum(middle_right);
+    D.drawString(";/. TRACK  F: EXIT", SCREEN_W - 8, 128, 1);
+    if (hdrMsgEnd > 0 && millis() < hdrMsgEnd) {
+      D.fillRect(0, 120, SCREEN_W, 15, T->bg);
+      D.setTextDatum(middle_center);
+      D.setTextColor(T->accent2);
+      D.drawString(hdrMsg, SCREEN_W / 2, 128, 1);
     }
-
-    statusCanvas.drawFastHLine(0, STATUS_H - 1, 5, T->accent2);
-    statusCanvas.drawFastVLine(0, STATUS_H - 5, 5, T->accent2);
+    return;
   }
 
-  else if (themeIdx == 1) {
-    const int BAR_X = 100, BAR_W = 92, BAR_H = 6;
-    const int BAR_Y = (STATUS_H - BAR_H) / 2;
+  int tracks = countTracks();
+  int ord = trackOrdinal(idx);
+  char cs[12];
+  snprintf(cs, sizeof(cs), "%d/%d", ord, tracks);
+  D.setTextDatum(middle_right);
+  D.setTextColor(T->textDim);
+  D.drawString(cs, SCREEN_W - 8, 11, 1);
 
-    for (int x = 0; x < SCREEN_W; x += 5)
-      statusCanvas.drawFastHLine(x, 0, 3, T->textDim);
+  String title = prettyTitle(items[idx].label);
+  String lines[2];
+  int nlines = wrapTitle(title, SCREEN_W - 44, lines);
+  int baseY = (nlines <= 1) ? 46 : 40;
+  D.setTextDatum(middle_center);
+  D.setTextColor(T->textBright);
+  for (int i = 0; i < nlines && i < 2; i++)
+    D.drawString(lines[i], SCREEN_W / 2, baseY + i * 16, 2);
 
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString("POS>", 2, STATUS_H / 2, 1);
-
-    statusCanvas.setTextColor(T->accent1);
-    statusCanvas.drawString(formatTime(elapsed), 26, STATUS_H / 2, 1);
-
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString("/", 56, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textMid);
-    statusCanvas.drawString(formatTime(trackDurationMs), 62, STATUS_H / 2, 1);
-
-    int segs = BAR_W / 5;
-    int litSegs = (int)(segs * prog);
-    for (int s = 0; s < segs; s++) {
-      int bx = BAR_X + s * 5;
-      statusCanvas.fillRect(bx, BAR_Y, 4, BAR_H,
-                            s < litSegs ? T->accent1 : T->barBg);
-    }
-
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.setTextColor(T->textDim);
-    char vtag[8];
-    snprintf(vtag, sizeof(vtag), "V:%d", volPct);
-    statusCanvas.drawString(vtag, SCREEN_W - 2, 5, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "B:%d%%", batteryLevel);
-      statusCanvas.setTextColor(T->accent2);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
-    }
+  unsigned long dur = 0;
+  unsigned long el = 0;
+  if (idx == currentTrack && (isPlaying || isPaused)) {
+    dur = trackDurationMs;
+    el = pausedElapsedMs + (isPlaying ? millis() - trackStartMs : 0UL);
+  } else {
+    dur = estimateDuration(idx);
+    el = 0;
   }
+  if (el > dur && dur > 0)
+    el = dur;
+  float prog = (dur > 0) ? min(1.0f, (float)el / (float)dur) : 0.0f;
 
-  else if (themeIdx == 2) {
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
+  drawProgressBar(D, 24, 80, SCREEN_W - 48, 4, prog);
+  D.setTextDatum(middle_left);
+  D.setTextColor(T->accent2);
+  D.drawString(formatTime(el), 24, 93, 1);
+  D.setTextDatum(middle_right);
+  D.setTextColor(T->textDim);
+  D.drawString(formatTime(dur), SCREEN_W - 24, 93, 1);
 
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->textBright);
-    statusCanvas.drawString(formatTime(elapsed), 4, STATUS_H / 2 - 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString("/" + formatTime(trackDurationMs), 4,
-                            STATUS_H / 2 + 6, 1);
+  static const char *repLabels[] = {"REPEAT OFF", "REPEAT ONE", "REPEAT ALL"};
+  const char *rep = repLabels[repeatMode % 3];
+  bool repOn = (repeatMode != 0);
+  const char *shuf = shuffleOn ? "SHUF ON" : "SHUF OFF";
+  int w1 = textW(rep, 1) + 10;
+  int w2 = textW(shuf, 1) + 10;
+  int gap = 6;
+  int x = (SCREEN_W - (w1 + w2 + gap)) / 2;
+  drawOutlineTag(D, x, 106, rep, repOn ? T->textMid : T->textDim,
+                 repOn ? T->accent2 : T->textDim);
+  x += w1 + gap;
+  drawOutlineTag(D, x, 106, shuf, shuffleOn ? T->textMid : T->textDim,
+                 shuffleOn ? T->accent2 : T->textDim);
 
-    for (int row = 2; row < STATUS_H - 2; row++) {
-      int dx = (row - 2) / 3;
-      statusCanvas.drawPixel(64 + dx, row, T->textDim);
-    }
+  char footL[24];
+  if (batteryLevel >= 0)
+    snprintf(footL, sizeof(footL), "VOL %d  BAT %d%%", volPct, batteryLevel);
+  else
+    snprintf(footL, sizeof(footL), "VOL %d  BAT --", volPct);
+  D.setTextDatum(middle_left);
+  D.setTextColor(T->textDim);
+  D.drawString(footL, 8, 128, 1);
+  D.setTextDatum(middle_right);
+  D.setTextColor(T->textDim);
+  D.drawString(";/. TRACK  F: EXIT", SCREEN_W - 8, 128, 1);
 
-    const int BAR_X = 72, BAR_W = 122, BAR_H = 7;
-    const int BAR_Y = (STATUS_H - BAR_H) / 2;
-    statusCanvas.fillRect(BAR_X, BAR_Y, BAR_W, BAR_H, T->barBg);
-    int fill = (int)(BAR_W * prog);
-    if (fill > 0)
-      statusCanvas.fillRect(BAR_X, BAR_Y, fill, BAR_H, T->accent1);
-    for (int t = 1; t < 10; t++) {
-      int tx = BAR_X + BAR_W * t / 10;
-      statusCanvas.drawFastVLine(tx, BAR_Y + 1, BAR_H - 2,
-                                 t * 10 <= (int)(prog * 100) ? T->bg
-                                                             : T->textMid);
-    }
-
-    char vbuf[6];
-    snprintf(vbuf, sizeof(vbuf), "%d", volPct);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 5, 1);
-    statusCanvas.setTextColor(T->textMid);
-    statusCanvas.drawString("VOL", SCREEN_W - 2 - (int)strlen(vbuf) * 6 - 4, 5,
-                            1);
-    if (batteryLevel >= 0) {
-      char bbuf[6];
-      snprintf(bbuf, sizeof(bbuf), "%d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textBright);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
-      statusCanvas.setTextColor(T->textMid);
-      statusCanvas.drawString("BAT", SCREEN_W - 2 - (int)strlen(bbuf) * 6 - 4,
-                              13, 1);
-    } else {
-      statusCanvas.setTextColor(T->textDim);
-      statusCanvas.drawString("BAT --", SCREEN_W - 2, 13, 1);
-    }
+  if (hdrMsgEnd > 0 && millis() < hdrMsgEnd) {
+    D.fillRect(0, 120, SCREEN_W, 15, T->bg);
+    D.setTextDatum(middle_center);
+    D.setTextColor(T->accent2);
+    D.drawString(hdrMsg, SCREEN_W / 2, 128, 1);
   }
+}
 
-  else if (themeIdx == 3) {
-    // BAR_X/BAR_W leave room for long "mmm:ss" durations (e.g. 199:52)
-    const int BAR_X = 80, BAR_W = 112, BAR_H = 6;
-    const int BAR_Y = (STATUS_H - BAR_H) / 2;
+void toggleFullPlayer() {
+  fullPlayerMode = !fullPlayerMode;
+  drawAll();
+}
 
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->accent2);
-
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString(formatTime(elapsed), 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(formatTime(trackDurationMs), 42, STATUS_H / 2, 1);
-
-    statusCanvas.fillRect(BAR_X, BAR_Y, BAR_W, BAR_H, T->barBg);
-
-    int fill = (int)(BAR_W * prog);
-    if (fill > 0) {
-      int half = BAR_H / 2;
-      statusCanvas.fillRect(BAR_X, BAR_Y, fill, half, T->accent1);
-      statusCanvas.fillRect(BAR_X, BAR_Y + half, fill, BAR_H - half,
-                            T->accent2);
-    }
-
-    char vbuf[8];
-    snprintf(vbuf, sizeof(vbuf), "VOL %d", volPct);
-    statusCanvas.setTextColor(T->accent3);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 6, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
-      statusCanvas.setTextColor(T->accent2);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 14, 1);
-    }
-  }
-
-  else if (themeIdx == 4) {
-    // Shifted right + narrower: room for long durations, right edge unchanged
-    const int BAR_X = 80, BAR_W = 92, BAR_H = 3;
-    const int BAR_Y = (STATUS_H - BAR_H) / 2;
-
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
-
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->textBright);
-    statusCanvas.drawString(formatTime(elapsed), 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(formatTime(trackDurationMs), 42, STATUS_H / 2, 1);
-
-    statusCanvas.fillRect(BAR_X, BAR_Y, BAR_W, BAR_H, T->barBg);
-    int fill = (int)(BAR_W * prog);
-    if (fill > 0)
-      statusCanvas.fillRect(BAR_X, BAR_Y, fill, BAR_H, T->accent1);
-
-    int maxBlocks = 6;
-    int litBlocks = (int)(volPct * maxBlocks / 100.0f + 0.5f);
-    int blockW = 4, blockGap = 2;
-    int batW = (batteryLevel >= 0) ? 28 : 0;
-    int totalW = maxBlocks * (blockW + blockGap) - blockGap;
-    int bx0 = SCREEN_W - 2 - batW - totalW;
-    for (int b = 0; b < maxBlocks; b++) {
-      int bx = bx0 + b * (blockW + blockGap);
-      uint16_t bc = (b < litBlocks) ? T->accent2 : T->textDim;
-      statusCanvas.fillRect(bx, BAR_Y - 1, blockW, BAR_H + 2, bc);
-    }
-    if (batteryLevel >= 0) {
-      char bbuf[6];
-      snprintf(bbuf, sizeof(bbuf), "%d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textDim);
-      statusCanvas.setTextDatum(middle_left);
-      int sepX = bx0 + totalW + 4;
-      statusCanvas.drawString("|", sepX, STATUS_H / 2, 1);
-      statusCanvas.drawString(bbuf, sepX + 8, STATUS_H / 2, 1);
-    }
-  }
-
-  else if (themeIdx == 5) {
-    // BAR_X/BAR_W leave room for long "mmm:ss" durations (e.g. 199:52)
-    const int BAR_X = 80, BAR_W = 112, BAR_H = 6;
-    const int BAR_Y = (STATUS_H - BAR_H) / 2;
-
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->accent2);
-
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString(formatTime(elapsed), 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(formatTime(trackDurationMs), 42, STATUS_H / 2, 1);
-
-    statusCanvas.fillRect(BAR_X, BAR_Y, BAR_W, BAR_H, T->barBg);
-
-    int fill = (int)(BAR_W * prog);
-    if (fill > 0) {
-      uint16_t c1 = T->accent1, c2 = T->accent2;
-      int r1 = (c1 >> 11) & 0x1F, g1 = (c1 >> 5) & 0x3F, b1 = c1 & 0x1F;
-      int r2 = (c2 >> 11) & 0x1F, g2 = (c2 >> 5) & 0x3F, b2 = c2 & 0x1F;
-      for (int i = 0; i < fill; i++) {
-        int t = (i << 8) / BAR_W;
-        uint16_t col = (((r1 + ((r2 - r1) * t >> 8)) & 0x1F) << 11) |
-                       (((g1 + ((g2 - g1) * t >> 8)) & 0x3F) << 5) |
-                       ((b1 + ((b2 - b1) * t >> 8)) & 0x1F);
-        statusCanvas.drawFastVLine(BAR_X + i, BAR_Y, BAR_H, col);
+void stepFullTrack(int dir) {
+  int n = (int)items.size();
+  if (n == 0)
+    return;
+  int cur = fullTrackIndex();
+  int idx = (cur >= 0) ? cur : (dir > 0 ? -1 : 0);
+  for (int step = 0; step < n; step++) {
+    idx = (idx + dir + n) % n;
+    if (!items[idx].isFolder && items[idx].path != "__PREV__" &&
+        items[idx].path != "__MORE__") {
+      if (isPlaying || isPaused) {
+        startTrack(idx);
+      } else {
+        selectedItem = idx;
+        currentTrack = idx;
+        drawAll();
       }
-    }
-
-    char vbuf[8];
-    snprintf(vbuf, sizeof(vbuf), "VOL %d", volPct);
-    statusCanvas.setTextColor(T->accent3);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 6, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textMid);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 14, 1);
+      return;
     }
   }
-
-  statusCanvas.pushSprite(0, STATUS_Y);
 }
 
 void toggleHelp() {
@@ -818,10 +701,7 @@ void toggleHelp() {
 
 void drawHelp() {
   auto &D = M5Cardputer.Display;
-
   D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->bg);
-  D.drawRect(4, 4, SCREEN_W - 8, SCREEN_H - 8, T->accent1);
-  D.drawRect(5, 5, SCREEN_W - 10, SCREEN_H - 10, T->textDim);
 
   struct Row {
     const char *key;
@@ -849,14 +729,15 @@ void drawHelp() {
     const int startY = 8;
     const int rowH = (SCREEN_H - startY * 2) / rows_n;
     for (int i = 0; i < rows_n; i++) {
-      int y = startY + i * rowH + rowH / 2;
+      int y = startY + i * rowH;
       if (i % 2 == 0)
-        D.fillRect(6, startY + i * rowH, SCREEN_W - 12, rowH, T->selRow);
+        D.fillRect(0, y, SCREEN_W, rowH, T->selRow);
+      int cy = y + rowH / 2;
       D.setTextDatum(middle_left);
       D.setTextColor(T->accent2);
-      D.drawString(rows[i].key, 12, y, 1);
+      D.drawString(rows[i].key, 8, cy, 1);
       D.setTextColor(T->textMid);
-      D.drawString(rows[i].desc, 72, y, 1);
+      D.drawString(rows[i].desc, 72, cy, 1);
     }
   } else {
     static const Row rows[] = {
@@ -866,10 +747,10 @@ void drawHelp() {
         {"; / .", "Cursor up / down"},
         {", / /", "Rewind back / forward"},
         {"+ / -", "Volume up / down"},
+        {"F", "Fullscreen player"},
         {"W", "Switch to Web Radio"},
         {"U", "USB disk mode (SD share)"},
-        {"R", "Cycle repeat mode"},
-        {"S", "Toggle shuffle"},
+        {"R / S", "Repeat / Shuffle"},
         {"1-6", "Switch theme"},
         {"O", "Screen on / off"},
         {"M", "Settings menu"},
@@ -877,17 +758,18 @@ void drawHelp() {
         {"H", "Close / Open help"},
     };
     const int rows_n = sizeof(rows) / sizeof(rows[0]);
-    const int startY = 4;
+    const int startY = 6;
     const int rowH = (SCREEN_H - startY * 2) / rows_n;
     for (int i = 0; i < rows_n; i++) {
-      int y = startY + i * rowH + rowH / 2;
+      int y = startY + i * rowH;
       if (i % 2 == 0)
-        D.fillRect(6, startY + i * rowH, SCREEN_W - 12, rowH, T->selRow);
+        D.fillRect(0, y, SCREEN_W, rowH, T->selRow);
+      int cy = y + rowH / 2;
       D.setTextDatum(middle_left);
       D.setTextColor(T->accent2);
-      D.drawString(rows[i].key, 12, y, 1);
+      D.drawString(rows[i].key, 8, cy, 1);
       D.setTextColor(T->textMid);
-      D.drawString(rows[i].desc, 68, y, 1);
+      D.drawString(rows[i].desc, 68, cy, 1);
     }
   }
 }
@@ -900,77 +782,37 @@ void drawRadioAll() {
 
 void drawRadioHeader() {
 #define D headerCanvas
-  D.fillRect(0, 0, SCREEN_W, HEADER_H, T->hdrBg);
+  D.fillRect(0, 0, SCREEN_W, HEADER_H, T->bg);
 
-  String wifiStatus = wifiConnected ? wifiSSID : "NOT CONNECTED";
-  if ((int)wifiStatus.length() > 20)
-    wifiStatus = wifiStatus.substring(0, 19) + ">";
+  bool live = radioIsPlaying;
+  const char *tag = live ? "ON AIR" : "RADIO";
+  int tagW =
+      drawTagBox(D, 8, 3, tag, live ? T->accent1 : T->textMid, T->bg, 10);
 
-  String stationLine = "-- SELECT STATION --";
+  String wifi = wifiConnected ? wifiSSID : String("NOT CONNECTED");
+  int maxW = SCREEN_W - 8 - (8 + tagW + 8);
+  wifi = fitText(wifi, 1, maxW);
+  D.setTextDatum(middle_right);
+  D.setTextColor(wifiConnected ? T->accent3 : T->accent1);
+  D.drawString(wifi, SCREEN_W - 8, 10, 1);
+
+  String station = "-- SELECT STATION --";
   if (radioIsPlaying && radioPlaying >= 0 && radioPlaying < radioCount)
-    stationLine = radioList[radioPlaying].name;
-  if ((int)stationLine.length() > 24)
-    stationLine = stationLine.substring(0, 23) + ">";
-
-  if (themeIdx == 0) {
-    D.fillRect(0, 0, 3, HEADER_H, T->accent1);
-    D.setTextDatum(middle_left);
-    D.setTextColor(radioIsPlaying ? T->accent1 : T->textDim);
-    D.drawString(radioIsPlaying ? ">> LIVE" : "-  RADIO", 8, 7, 1);
-    D.setTextColor(wifiConnected ? T->accent3 : T->accent1);
-    D.setTextDatum(middle_right);
-    D.drawString(wifiStatus, SCREEN_W - 4, 7, 1);
-    D.setTextColor(T->accent2);
-    D.setTextDatum(middle_left);
-    D.drawString(stationLine, 8, 22, 2);
-    D.drawFastHLine(3, HEADER_H - 2, SCREEN_W - 3, T->accent1);
-    D.drawFastHLine(3, HEADER_H - 1, SCREEN_W - 3, T->textDim);
-    D.drawFastHLine(0, 0, 6, T->accent1);
-    D.drawFastVLine(0, 0, 6, T->accent1);
-    D.drawFastHLine(SCREEN_W - 6, 0, 6, T->accent1);
-    D.drawFastVLine(SCREEN_W - 1, 0, 6, T->accent1);
-  } else if (themeIdx == 1) {
-    D.setTextDatum(middle_left);
-    D.setTextColor(T->textDim);
-    D.drawString("BRKN_SIGNAL // RADIO", 4, 7, 1);
-    D.setTextColor(radioIsPlaying ? T->accent1 : T->textDim);
-    D.setTextDatum(middle_right);
-    D.drawString(wifiConnected ? wifiStatus : "NO WIFI", SCREEN_W - 4, 7, 1);
-    const int CUR_X = 4, CUR_W = 5, CUR_GAP = 3;
-    D.fillRect(CUR_X, 16, CUR_W, 10,
-               (radioIsPlaying && cursorVisible) ? T->accent1 : T->hdrBg);
-    D.setTextColor(radioIsPlaying ? T->accent1 : T->textMid);
-    D.setTextDatum(middle_left);
-    D.drawString(stationLine, CUR_X + CUR_W + CUR_GAP, 22, 2);
-    for (int x = 0; x < SCREEN_W; x += 5)
-      D.drawFastHLine(x, HEADER_H - 1, 3, T->textDim);
-  } else {
-    D.fillRect(0, 0, 3, HEADER_H, T->accent1);
-    D.drawFastVLine(0, 0, HEADER_H / 2, T->accent2);
-    D.setTextDatum(middle_left);
-    D.setTextColor(radioIsPlaying ? T->accent1 : T->textDim);
-    D.drawString(radioIsPlaying ? "* ON AIR" : "* WEB RADIO", 8, 7, 1);
-    D.setTextColor(wifiConnected ? T->accent3 : T->textDim);
-    D.setTextDatum(middle_right);
-    D.drawString(wifiStatus, SCREEN_W - 4, 7, 1);
-    D.setTextColor(T->textBright);
-    D.setTextDatum(middle_left);
-    D.drawString(stationLine, 8, 22, 2);
-    D.drawFastHLine(3, HEADER_H - 1, SCREEN_W - 3, T->textDim);
-    if (themeIdx == 3) {
-      D.drawFastHLine(0, HEADER_H - 2, SCREEN_W, T->accent2);
-      D.drawFastHLine(0, HEADER_H - 1, SCREEN_W, rgb(0, 80, 70));
-    } else if (themeIdx == 4) {
-      D.drawFastHLine(0, HEADER_H - 1, SCREEN_W, T->accent1);
-    }
-  }
+    station = radioList[radioPlaying].name;
+  station = fitText(station, 2, SCREEN_W - 16);
+  D.setTextDatum(middle_left);
+  D.setTextColor(T->textBright);
+  D.drawString(station, 8, 22, 2);
 
   if (hdrMsgEnd > 0 && millis() < hdrMsgEnd) {
+    int mw = textW(hdrMsg, 1) + 6;
+    D.fillRect(SCREEN_W - mw - 2, 15, mw + 2, 14, T->bg);
     D.setTextDatum(middle_right);
     D.setTextColor(T->accent2);
-    D.drawString(hdrMsg, SCREEN_W - 4, 22, 1);
+    D.drawString(hdrMsg, SCREEN_W - 6, 22, 1);
   }
 
+  D.fillRect(0, HEADER_H - 1, SCREEN_W, 1, T->barBg);
   headerCanvas.pushSprite(0, 0);
 #undef D
 }
@@ -982,290 +824,106 @@ void drawRadioRow(int idx) {
     return;
 
   auto &D = M5Cardputer.Display;
-  int sbW = (themeIdx == 1) ? 7 : 3;
+  const int rowW = SCREEN_W - 3;
   int i = idx - radioScrollTop;
   int y = LIST_Y + i * LIST_ITEM_H;
   int midY = y + LIST_ITEM_H / 2;
   bool sel = (idx == radioSelected);
   bool play = (idx == radioPlaying && radioIsPlaying);
 
-  int rowW = SCREEN_W - sbW;
-  if (themeIdx == 0) {
-    if (sel) {
-      D.fillRect(0, y, rowW / 2, LIST_ITEM_H, T->selRow);
-      D.fillRect(rowW / 2, y, rowW - rowW / 2, LIST_ITEM_H, T->bg);
-    } else {
-      D.fillRect(0, y, rowW, LIST_ITEM_H, T->bg);
-    }
-    D.drawFastHLine(0, y + LIST_ITEM_H - 1, rowW, rgb(9, 21, 32));
-  } else if (themeIdx == 1) {
-    D.fillRect(0, y, rowW, LIST_ITEM_H, sel ? T->selRow : T->bg);
-  } else {
-    if (sel) {
-      D.fillRect(0, y, 80, LIST_ITEM_H, rgb(20, 16, 10));
-      D.fillRect(80, y, rowW - 80, LIST_ITEM_H, T->bg);
-    } else {
-      D.fillRect(0, y, rowW, LIST_ITEM_H, T->bg);
-    }
-    D.drawFastHLine(0, y + LIST_ITEM_H - 1, rowW, T->textDim);
-  }
-
-  if (themeIdx == 0 || themeIdx == 3) {
-    if (play)
-      D.fillRect(3, y, 3, LIST_ITEM_H, T->accent1);
-    else if (sel)
-      D.fillRect(3, y, 2, LIST_ITEM_H, T->accent2);
-  } else if (themeIdx == 2) {
-    if (play)
-      D.fillRect(3, y + 3, 3, LIST_ITEM_H - 6, T->accent1);
-    if (sel) {
-      D.drawFastHLine(SCREEN_W - sbW - 7, y + 3, 5, T->accent2);
-      D.drawFastVLine(SCREEN_W - sbW - 3, y + 3, 5, T->accent2);
-    }
-  } else if (themeIdx == 4) {
-    if (sel)
-      D.drawFastVLine(0, y, LIST_ITEM_H, T->accent1);
-    if (play)
-      D.drawFastVLine(1, y, LIST_ITEM_H, T->accent2);
-  }
+  D.fillRect(0, y, rowW, LIST_ITEM_H, sel ? T->selRow : T->bg);
+  if (play)
+    D.fillRect(0, y, 3, LIST_ITEM_H, T->accent1);
+  else if (sel)
+    D.fillRect(0, y, 3, LIST_ITEM_H, T->accent2);
 
   char numBuf[4];
   snprintf(numBuf, sizeof(numBuf), "%02d", idx + 1);
-  if (themeIdx == 1) {
-    D.setTextDatum(middle_left);
-    if (play) {
-      D.setTextColor(T->accent1);
-      D.drawString(">", 2, midY, 1);
-    } else if (sel) {
-      D.setTextColor(T->accent2);
-      D.drawString("|", 2, midY, 1);
-    }
-    D.setTextColor(T->textDim);
-    D.drawString(numBuf, 12, midY, 1);
-  } else {
-    uint16_t nc = (themeIdx == 4) ? T->textDim
-                  : play          ? T->accent1
-                                  : (sel ? T->accent2 : T->textDim);
-    D.setTextColor(nc);
-    D.setTextDatum(middle_left);
-    D.drawString(numBuf, 8, midY, 1);
-  }
-
-  int nameX = (themeIdx == 1) ? 30 : 26;
-  String lbl = radioList[idx].name;
-  int maxChars = (themeIdx == 1) ? 31 : 30;
-  if ((int)lbl.length() > maxChars)
-    lbl = lbl.substring(0, maxChars - 1) + ">";
-  uint16_t nc;
-  if (themeIdx == 1)
-    nc = play ? T->accent1 : (sel ? T->accent2 : T->textMid);
-  else
-    nc = play ? T->accent1 : (sel ? T->textBright : T->textMid);
-  D.setTextColor(nc);
   D.setTextDatum(middle_left);
-  D.drawString(lbl, nameX, midY, 1);
+  D.setTextColor(play ? T->accent1 : T->textDim);
+  D.drawString(numBuf, 10, midY, 1);
 
-  if (themeIdx == 0 && play) {
-    uint16_t glowCol = rgb(80, 0, 40);
-    D.drawFastHLine(0, y, rowW, glowCol);
-    D.drawFastHLine(0, y + LIST_ITEM_H - 1, rowW, glowCol);
-  }
-  if (themeIdx == 1 && sel) {
-    uint16_t cur = cursorVisible ? T->accent1 : T->bg;
-    D.fillRect(SCREEN_W - sbW - 8, y + 3, 5, LIST_ITEM_H - 6, cur);
-  }
+  String lbl = fitText(radioList[idx].name, 1, rowW - 34);
+  D.setTextColor(play ? T->accent1 : (sel ? T->textBright : T->textMid));
+  D.drawString(lbl, 28, midY, 1);
 }
 
 void drawRadioList() {
   auto &D = M5Cardputer.Display;
-  int sbW = (themeIdx == 1) ? 7 : 3;
-
-  D.drawFastHLine(0, HEADER_H, SCREEN_W, T->bg);
-  D.drawFastHLine(0, STATUS_Y - 1, SCREEN_W, T->bg);
+  D.fillRect(0, HEADER_H, SCREEN_W, STATUS_Y - HEADER_H, T->bg);
 
   if (radioCount == 0) {
-    D.fillRect(0, LIST_Y, SCREEN_W, VISIBLE_TRACKS * LIST_ITEM_H, T->bg);
     D.setTextDatum(middle_center);
     D.setTextColor(T->textDim);
-    D.drawString("No stations saved.", SCREEN_W / 2, LIST_Y + 28, 1);
-    D.drawString("Press A to add one.", SCREEN_W / 2, LIST_Y + 42, 1);
+    D.drawString("NO STATIONS SAVED", SCREEN_W / 2, LIST_Y + 30, 1);
+    D.drawString("PRESS A TO ADD ONE", SCREEN_W / 2, LIST_Y + 46, 1);
     return;
   }
 
   int visCount = min(VISIBLE_TRACKS, radioCount - radioScrollTop);
   for (int i = 0; i < visCount; i++)
     drawRadioRow(radioScrollTop + i);
-  for (int i = visCount; i < VISIBLE_TRACKS; i++)
-    D.fillRect(0, LIST_Y + i * LIST_ITEM_H, SCREEN_W, LIST_ITEM_H, T->bg);
 
   if (radioCount > VISIBLE_TRACKS) {
-    int listH = VISIBLE_TRACKS * LIST_ITEM_H;
-    int thH = max(5, listH * VISIBLE_TRACKS / radioCount);
-    int thY = LIST_Y + (listH - thH) * radioScrollTop /
-                           max(1, radioCount - VISIBLE_TRACKS);
-    int sbX = SCREEN_W - sbW;
-    if (themeIdx == 1) {
-      D.fillRect(sbX, LIST_Y, sbW, listH, T->bg);
-      D.drawFastVLine(sbX, LIST_Y, listH, T->textDim);
-      D.fillRect(sbX + 1, thY, sbW - 1, thH, T->textDim);
-      D.drawRect(sbX + 1, thY, sbW - 1, thH, T->textMid);
-    } else {
-      D.fillRect(sbX, LIST_Y, sbW, listH, T->barBg);
-      D.fillRect(sbX, thY, sbW, thH, themeIdx == 2 ? T->accent2 : T->accent1);
-    }
+    const int areaY = LIST_Y;
+    const int areaH = STATUS_Y - areaY;
+    int thH = max(10, areaH * VISIBLE_TRACKS / radioCount);
+    if (thH > areaH)
+      thH = areaH;
+    int thY = areaY + (areaH - thH) * radioScrollTop /
+                          max(1, radioCount - VISIBLE_TRACKS);
+    D.fillRect(SCREEN_W - 3, areaY, 3, areaH, T->barBg);
+    D.fillRect(SCREEN_W - 3, thY, 3, thH, T->textMid);
   }
 }
 
 void drawRadioStatus() {
   int volPct = (volume * 100) / 255;
-  statusCanvas.fillSprite(T->hdrBg);
+  auto &S = statusCanvas;
+  S.fillSprite(T->bg);
+  S.fillRect(0, 0, SCREEN_W, 1, T->barBg);
 
-  const char *streamLabel = radioIsPlaying ? "LIVE" : "IDLE";
-  uint16_t streamCol = radioIsPlaying ? T->accent1 : T->textDim;
+  S.setTextDatum(middle_left);
+  S.setTextColor(T->accent2);
+  S.drawString("A", 8, 9, 1);
+  S.setTextColor(T->textDim);
+  S.drawString(":ADD", 14, 9, 1);
+  S.setTextColor(T->accent2);
+  S.drawString("X", 42, 9, 1);
+  S.setTextColor(T->textDim);
+  S.drawString(":RMV", 48, 9, 1);
 
-  if (themeIdx == 0) {
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString("A", 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(":ADD", 10, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString("X", 38, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(":RMV", 44, STATUS_H / 2, 1);
-    statusCanvas.setTextDatum(middle_center);
-    statusCanvas.setTextColor(streamCol);
-    statusCanvas.drawString(streamLabel, SCREEN_W / 2, STATUS_H / 2, 1);
-    char vbuf[8];
-    snprintf(vbuf, sizeof(vbuf), "VOL %d", volPct);
-    statusCanvas.setTextColor(T->accent3);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 5, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textMid);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
-    }
-    statusCanvas.drawFastHLine(0, STATUS_H - 1, 5, T->accent2);
-    statusCanvas.drawFastVLine(0, STATUS_H - 5, 5, T->accent2);
-  } else if (themeIdx == 1) {
-    for (int x = 0; x < SCREEN_W; x += 5)
-      statusCanvas.drawFastHLine(x, 0, 3, T->textDim);
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString("[A]ADD [X]RMV", 2, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(streamCol);
-    statusCanvas.setTextDatum(middle_center);
-    statusCanvas.drawString(streamLabel, SCREEN_W / 2, STATUS_H / 2, 1);
-    char vtag[10];
-    snprintf(vtag, sizeof(vtag), "VOL:%d", volPct);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(vtag, SCREEN_W - 2, 5, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "B:%d%%", batteryLevel);
-      statusCanvas.setTextColor(T->accent2);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
-    }
-  } else if (themeIdx == 2) {
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString("A", 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textMid);
-    statusCanvas.drawString(":ADD", 10, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString("X", 40, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textMid);
-    statusCanvas.drawString(":RMV", 46, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(streamCol);
-    statusCanvas.setTextDatum(middle_center);
-    statusCanvas.drawString(streamLabel, SCREEN_W / 2, STATUS_H / 2, 1);
-    char vbuf[6];
-    snprintf(vbuf, sizeof(vbuf), "%d", volPct);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 5, 1);
-    statusCanvas.setTextColor(T->textMid);
-    statusCanvas.drawString("VOL", SCREEN_W - 2 - (int)strlen(vbuf) * 6 - 4, 5,
-                            1);
-    if (batteryLevel >= 0) {
-      char bbuf[6];
-      snprintf(bbuf, sizeof(bbuf), "%d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textBright);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
-      statusCanvas.setTextColor(T->textMid);
-      statusCanvas.drawString("BAT", SCREEN_W - 2 - (int)strlen(bbuf) * 6 - 4,
-                              13, 1);
-    }
-  } else if (themeIdx == 3) {
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->accent2);
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString("A", 4, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(":ADD", 10, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->accent2);
-    statusCanvas.drawString("X", 38, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(T->textDim);
-    statusCanvas.drawString(":RMV", 44, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(streamCol);
-    statusCanvas.setTextDatum(middle_center);
-    statusCanvas.drawString(streamLabel, SCREEN_W / 2, STATUS_H / 2, 1);
-    char vbuf[8];
-    snprintf(vbuf, sizeof(vbuf), "VOL %d", volPct);
-    statusCanvas.setTextColor(T->accent3);
-    statusCanvas.setTextDatum(middle_right);
-    statusCanvas.drawString(vbuf, SCREEN_W - 2, 5, 1);
-    if (batteryLevel >= 0) {
-      char bbuf[8];
-      snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
-      statusCanvas.setTextColor(T->accent2);
-      statusCanvas.drawString(bbuf, SCREEN_W - 2, 13, 1);
-    }
+  if (radioIsPlaying) {
+    int w = textW("LIVE", 1) + 10;
+    int x = (SCREEN_W - w) / 2;
+    S.fillRect(x, 2, w, 12, T->accent1);
+    S.setTextDatum(middle_center);
+    S.setTextColor(T->bg);
+    S.drawString("LIVE", SCREEN_W / 2, 8, 1);
   } else {
-    statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
-    statusCanvas.setTextDatum(middle_left);
-    statusCanvas.setTextColor(T->textMid);
-    statusCanvas.drawString("A:ADD", 4, STATUS_H / 2, 1);
-    statusCanvas.drawString("X:RMV", 38, STATUS_H / 2, 1);
-    statusCanvas.setTextColor(streamCol);
-    statusCanvas.setTextDatum(middle_center);
-    statusCanvas.drawString(streamLabel, SCREEN_W / 2, STATUS_H / 2, 1);
-    int litBlocks = (int)(volPct * 6 / 100.0f + 0.5f);
-    int batW = (batteryLevel >= 0) ? 28 : 0;
-    int bx0 = SCREEN_W - 2 - batW - (6 * 6 - 2);
-    for (int b = 0; b < 6; b++) {
-      int bx = bx0 + b * 6;
-      statusCanvas.fillRect(bx, (STATUS_H - 5) / 2, 4, 5,
-                            b < litBlocks ? T->accent2 : T->textDim);
-    }
-    if (batteryLevel >= 0) {
-      char bbuf[6];
-      snprintf(bbuf, sizeof(bbuf), "%d%%", batteryLevel);
-      statusCanvas.setTextColor(T->textDim);
-      statusCanvas.setTextDatum(middle_left);
-      int sepX = bx0 + 34 + 4;
-      statusCanvas.drawString("|", sepX, STATUS_H / 2, 1);
-      statusCanvas.drawString(bbuf, sepX + 8, STATUS_H / 2, 1);
-    }
+    S.setTextDatum(middle_center);
+    S.setTextColor(T->textDim);
+    S.drawString("IDLE", SCREEN_W / 2, 9, 1);
   }
 
-  statusCanvas.pushSprite(0, STATUS_Y);
+  char right[24];
+  if (batteryLevel >= 0)
+    snprintf(right, sizeof(right), "VOL %d  BAT %d%%", volPct, batteryLevel);
+  else
+    snprintf(right, sizeof(right), "VOL %d  BAT --", volPct);
+  S.setTextDatum(middle_right);
+  S.setTextColor(T->textDim);
+  S.drawString(right, SCREEN_W - 8, 9, 1);
+  S.pushSprite(0, STATUS_Y);
 }
 
 // USB mode screen
 void drawUsbAll() {
   auto &D = M5Cardputer.Display;
-  D.fillScreen(T->bg);
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->bg);
 
-  headerCanvas.fillSprite(T->hdrBg);
-  headerCanvas.setTextDatum(middle_left);
-  headerCanvas.setTextColor(T->accent1);
-  headerCanvas.drawString(">> USB MODE", 8, 8, 2);
+  headerCanvas.fillSprite(T->bg);
+  drawTagBox(headerCanvas, 8, 4, "USB MODE", T->accent1, T->bg);
 
   uint64_t bytes = (uint64_t)usbSdSectors * usbSdSectorSize;
   char sbuf[20];
@@ -1276,12 +934,8 @@ void drawUsbAll() {
              (unsigned long long)(bytes / 1000000ULL));
   headerCanvas.setTextColor(T->accent3);
   headerCanvas.setTextDatum(middle_right);
-  headerCanvas.drawString(sbuf, SCREEN_W - 6, 8, 2);
-
-  headerCanvas.setTextDatum(middle_left);
-  headerCanvas.setTextColor(T->textDim);
-  headerCanvas.drawString("CARD SHARED OVER USB", 8, 24, 1);
-  headerCanvas.drawFastHLine(0, HEADER_H - 1, SCREEN_W, T->accent1);
+  headerCanvas.drawString(sbuf, SCREEN_W - 8, 10, 1);
+  headerCanvas.fillRect(0, HEADER_H - 1, SCREEN_W, 1, T->barBg);
   headerCanvas.pushSprite(0, 0);
 
   bool conn = usbMscHostConnected();
@@ -1290,33 +944,32 @@ void drawUsbAll() {
     D.setTextColor(T->textMid);
     D.drawString("WAITING FOR PC...", SCREEN_W / 2, 58, 2);
     D.setTextColor(T->textDim);
-    D.drawString("PLUG USB-C CABLE INTO PC", SCREEN_W / 2, 80, 1);
+    D.drawString("PLUG USB-C CABLE INTO PC", SCREEN_W / 2, 84, 1);
   } else if (usbEjectedByPc) {
     D.setTextColor(T->accent3);
     D.drawString("SAFE TO EXIT", SCREEN_W / 2, 58, 2);
     D.setTextColor(T->textMid);
-    D.drawString("DISK EJECTED FROM PC", SCREEN_W / 2, 80, 1);
+    D.drawString("DISK EJECTED FROM PC", SCREEN_W / 2, 84, 1);
   } else {
     D.setTextColor(T->accent2);
     D.drawString("DISK READY", SCREEN_W / 2, 58, 2);
-    D.setTextColor(T->textBright);
-    D.drawString("COPY MUSIC TO /MUSIC", SCREEN_W / 2, 80, 1);
+    D.setTextColor(T->textMid);
+    D.drawString("COPY MUSIC TO /MUSIC", SCREEN_W / 2, 84, 1);
   }
   D.setTextColor(T->textDim);
-  D.drawString("EJECT ON PC, THEN DEL/U = EXIT", SCREEN_W / 2, 100, 1);
+  D.drawString("EJECT ON PC, THEN DEL/U = EXIT", SCREEN_W / 2, 108, 1);
 
-  statusCanvas.fillSprite(T->hdrBg);
-  statusCanvas.drawFastHLine(0, 0, SCREEN_W, T->textDim);
+  statusCanvas.fillSprite(T->bg);
+  statusCanvas.fillRect(0, 0, SCREEN_W, 1, T->barBg);
   statusCanvas.setTextDatum(middle_left);
-  statusCanvas.setTextColor(T->accent2);
-  statusCanvas.drawString(conn ? "USB: CONNECTED" : "USB: IDLE", 4,
-                          STATUS_H / 2, 1);
+  statusCanvas.setTextColor(conn ? T->accent2 : T->textDim);
+  statusCanvas.drawString(conn ? "USB: CONNECTED" : "USB: IDLE", 8, 9, 1);
   if (batteryLevel >= 0) {
     char bbuf[10];
     snprintf(bbuf, sizeof(bbuf), "BAT %d%%", batteryLevel);
-    statusCanvas.setTextColor(T->textMid);
+    statusCanvas.setTextColor(T->textDim);
     statusCanvas.setTextDatum(middle_right);
-    statusCanvas.drawString(bbuf, SCREEN_W - 4, STATUS_H / 2, 1);
+    statusCanvas.drawString(bbuf, SCREEN_W - 8, 9, 1);
   }
   statusCanvas.pushSprite(0, STATUS_Y);
 }
@@ -1324,32 +977,29 @@ void drawUsbAll() {
 void drawOverlayFrame(const char *title) {
   auto &D = M5Cardputer.Display;
   D.fillRect(0, 0, SCREEN_W, SCREEN_H, T->bg);
-  D.drawRect(3, 3, SCREEN_W - 6, SCREEN_H - 6, T->accent1);
-  D.drawRect(4, 4, SCREEN_W - 8, SCREEN_H - 8, T->textDim);
-  D.fillRect(4, 4, SCREEN_W - 8, 18, T->hdrBg);
-  D.setTextDatum(middle_left);
-  D.setTextColor(T->accent1);
-  D.drawString(title, 10, 13, 1);
+  drawTagBox(D, 8, 4, title, T->accent1, T->bg);
+  D.fillRect(0, 21, SCREEN_W, 1, T->barBg);
 }
 
 void drawWifiOverlay() {
   auto &D = M5Cardputer.Display;
   drawOverlayFrame("SELECT WIFI");
 
+  D.setTextDatum(middle_right);
+  D.setTextColor(T->textDim);
+  D.drawString("S=SCAN  DEL=CANCEL", SCREEN_W - 8, 10, 1);
+
   const int LIST_START = 24;
   const int ROW_H = 14;
   const int ROWS_VIS = 6;
-  const int FOOTER_Y = 121;
-
-  D.setTextDatum(middle_right);
-  D.setTextColor(T->textDim);
-  D.drawString("SCAN=S  DEL=cancel", SCREEN_W - 6, 13, 1);
+  const int FOOTER_Y = 123;
+  const int rowW = SCREEN_W - 3;
 
   if (wifiNetCount == 0) {
     D.setTextDatum(middle_center);
     D.setTextColor(T->textDim);
-    D.drawString("No networks found", SCREEN_W / 2, 68, 1);
-    D.drawString("Press S to rescan", SCREEN_W / 2, 82, 1);
+    D.drawString("NO NETWORKS FOUND", SCREEN_W / 2, 64, 1);
+    D.drawString("PRESS S TO RESCAN", SCREEN_W / 2, 80, 1);
   } else {
     for (int i = 0; i < ROWS_VIS; i++) {
       int idx = wifiNetScroll + i;
@@ -1357,34 +1007,35 @@ void drawWifiOverlay() {
         break;
       int y = LIST_START + i * ROW_H;
       bool sel = (idx == wifiNetSel);
-      D.fillRect(5, y, SCREEN_W - 10, ROW_H, sel ? T->selRow : T->bg);
+      D.fillRect(0, y, rowW, ROW_H, sel ? T->selRow : T->bg);
       if (sel)
-        D.fillRect(5, y, 3, ROW_H, T->accent1);
+        D.fillRect(0, y, 3, ROW_H, T->accent2);
 
-      String ssid = wifiNets[idx].ssid;
-      if ((int)ssid.length() > 24)
-        ssid = ssid.substring(0, 23) + ">";
+      String ssid = fitText(wifiNets[idx].ssid, 1, rowW - 26);
       D.setTextDatum(middle_left);
       D.setTextColor(sel ? T->textBright : T->textMid);
-      D.drawString(ssid, 12, y + ROW_H / 2, 1);
+      D.drawString(ssid, 10, y + ROW_H / 2, 1);
 
       if (wifiNets[idx].encrypted) {
+        D.setTextDatum(middle_right);
         D.setTextColor(sel ? T->accent3 : T->textDim);
-        D.drawString("*", SCREEN_W - 14, y + ROW_H / 2, 1);
+        D.drawString("*", rowW - 6, y + ROW_H / 2, 1);
       }
     }
     if (wifiNetCount > ROWS_VIS) {
       int sbH = ROWS_VIS * ROW_H;
-      int thH = max(5, sbH * ROWS_VIS / wifiNetCount);
+      int thH = max(10, sbH * ROWS_VIS / wifiNetCount);
+      if (thH > sbH)
+        thH = sbH;
       int thY = LIST_START +
                 (sbH - thH) * wifiNetScroll / max(1, wifiNetCount - ROWS_VIS);
-      D.fillRect(SCREEN_W - 8, LIST_START, 3, sbH, T->barBg);
-      D.fillRect(SCREEN_W - 8, thY, 3, thH, T->accent2);
+      D.fillRect(SCREEN_W - 3, LIST_START, 3, sbH, T->barBg);
+      D.fillRect(SCREEN_W - 3, thY, 3, thH, T->textMid);
     }
   }
   D.setTextDatum(middle_center);
   D.setTextColor(T->textDim);
-  D.drawString("ENTER=connect", SCREEN_W / 2, FOOTER_Y, 1);
+  D.drawString("ENTER=CONNECT", SCREEN_W / 2, FOOTER_Y, 1);
 }
 
 void drawWifiPassOverlay(bool inputOnly) {
@@ -1393,16 +1044,13 @@ void drawWifiPassOverlay(bool inputOnly) {
     drawOverlayFrame("WIFI PASSWORD");
     D.setTextDatum(middle_left);
     D.setTextColor(T->textMid);
-    String ssidLine = "Net: " + inputSaved;
-    if ((int)ssidLine.length() > 32)
-      ssidLine = ssidLine.substring(0, 31) + ">";
-    D.drawString(ssidLine, 8, 34, 1);
-    D.drawFastHLine(6, 42, SCREEN_W - 12, T->textDim);
+    String ssidLine = fitText("Net: " + inputSaved, 1, SCREEN_W - 16);
+    D.drawString(ssidLine, 8, 36, 1);
     D.setTextColor(T->textDim);
     D.setTextDatum(middle_center);
-    D.drawString("ENTER=connect   DEL=back", SCREEN_W / 2, 100, 1);
-    D.fillRect(6, 52, SCREEN_W - 12, 18, T->hdrBg);
-    D.drawRect(6, 52, SCREEN_W - 12, 18, T->accent2);
+    D.drawString("ENTER=CONNECT   DEL=BACK", SCREEN_W / 2, 104, 1);
+    D.fillRect(6, 52, SCREEN_W - 12, 18, T->barBg);
+    boxRect(D, 6, 52, SCREEN_W - 12, 18, T->accent2);
   }
   String disp = String(inputBuf) + "_";
   if ((int)disp.length() > 30)
@@ -1410,7 +1058,7 @@ void drawWifiPassOverlay(bool inputOnly) {
   while ((int)disp.length() < 30)
     disp += ' ';
   D.setTextDatum(middle_left);
-  D.setTextColor(T->textBright, T->hdrBg);
+  D.setTextColor(T->textBright, T->barBg);
   D.drawString(disp, 10, 61, 1);
   D.setTextColor(T->textBright);
 }
@@ -1421,14 +1069,14 @@ void drawAddUrlOverlay(bool inputOnly) {
     drawOverlayFrame("ADD RADIO STATION");
     D.setTextDatum(middle_left);
     D.setTextColor(T->textMid);
-    D.drawString("Enter stream URL:", 8, 34, 1);
+    D.drawString("Enter stream URL:", 8, 36, 1);
     D.setTextColor(T->textDim);
     D.setTextDatum(middle_center);
-    D.drawString("Tip: http:// stream URL", SCREEN_W / 2, 80, 1);
-    D.drawString("ENTER=next   DEL=backspace", SCREEN_W / 2, 100, 1);
-    D.drawString("DEL on empty=cancel", SCREEN_W / 2, 112, 1);
-    D.fillRect(6, 44, SCREEN_W - 12, 18, T->hdrBg);
-    D.drawRect(6, 44, SCREEN_W - 12, 18, T->accent2);
+    D.drawString("TIP: HTTP:// STREAM URL", SCREEN_W / 2, 84, 1);
+    D.drawString("ENTER=NEXT  DEL=BACKSPACE", SCREEN_W / 2, 104, 1);
+    D.drawString("DEL ON EMPTY = CANCEL", SCREEN_W / 2, 118, 1);
+    D.fillRect(6, 44, SCREEN_W - 12, 18, T->barBg);
+    boxRect(D, 6, 44, SCREEN_W - 12, 18, T->accent2);
   }
   String disp = String(inputBuf) + "_";
   if ((int)disp.length() > 30)
@@ -1436,7 +1084,7 @@ void drawAddUrlOverlay(bool inputOnly) {
   while ((int)disp.length() < 30)
     disp += ' ';
   D.setTextDatum(middle_left);
-  D.setTextColor(T->textBright, T->hdrBg);
+  D.setTextColor(T->textBright, T->barBg);
   D.drawString(disp, 10, 53, 1);
   D.setTextColor(T->textBright);
 }
@@ -1447,12 +1095,12 @@ void drawAddNameOverlay(bool inputOnly) {
     drawOverlayFrame("STATION NAME");
     D.setTextDatum(middle_left);
     D.setTextColor(T->textMid);
-    D.drawString("Name (or ENTER to accept):", 8, 34, 1);
+    D.drawString("Name (or ENTER to accept):", 8, 36, 1);
     D.setTextColor(T->textDim);
     D.setTextDatum(middle_center);
-    D.drawString("ENTER=add station   DEL=backspace", SCREEN_W / 2, 100, 1);
-    D.fillRect(6, 44, SCREEN_W - 12, 18, T->hdrBg);
-    D.drawRect(6, 44, SCREEN_W - 12, 18, T->accent2);
+    D.drawString("ENTER=ADD STATION  DEL=BACKSPACE", SCREEN_W / 2, 104, 1);
+    D.fillRect(6, 44, SCREEN_W - 12, 18, T->barBg);
+    boxRect(D, 6, 44, SCREEN_W - 12, 18, T->accent2);
   }
   String disp = String(inputBuf) + "_";
   if ((int)disp.length() > 30)
@@ -1460,7 +1108,7 @@ void drawAddNameOverlay(bool inputOnly) {
   while ((int)disp.length() < 30)
     disp += ' ';
   D.setTextDatum(middle_left);
-  D.setTextColor(T->textBright, T->hdrBg);
+  D.setTextColor(T->textBright, T->barBg);
   D.drawString(disp, 10, 53, 1);
   D.setTextColor(T->textBright);
 }
@@ -1472,23 +1120,19 @@ void drawRemoveConfirm() {
   String name = (radioCount > 0 && radioSelected < radioCount)
                     ? radioList[radioSelected].name
                     : "?";
-  if ((int)name.length() > 28)
-    name = name.substring(0, 27) + ">";
-
+  name = fitText(name, 2, SCREEN_W - 24);
   D.setTextDatum(middle_center);
   D.setTextColor(T->textBright);
-  D.drawString(name, SCREEN_W / 2, 55, 1);
+  D.drawString(name, SCREEN_W / 2, 58, 2);
   D.setTextColor(T->textDim);
-  D.drawString("This will be deleted.", SCREEN_W / 2, 75, 1);
+  D.drawString("THIS WILL BE DELETED.", SCREEN_W / 2, 86, 1);
   D.setTextColor(T->accent1);
-  D.drawString("ENTER=remove", SCREEN_W / 2, 100, 1);
+  D.drawString("ENTER=REMOVE", SCREEN_W / 2, 104, 1);
   D.setTextColor(T->textMid);
-  D.drawString("DEL=cancel", SCREEN_W / 2, 114, 1);
+  D.drawString("DEL=CANCEL", SCREEN_W / 2, 118, 1);
 }
 
-// ---------------------------------------------------------------------------
-// Settings menu (opened with 'm' in music and radio modes)
-// ---------------------------------------------------------------------------
+// Settings menu ('m' in music/radio)
 static void adjustSetting(int sel, int dir) {
   if (sel == 0) {
     static const uint8_t opts[] = {5, 10, 15, 20, 30, 45, 60};
@@ -1539,7 +1183,7 @@ void drawSettingsMenu() {
 
   D.setTextDatum(middle_right);
   D.setTextColor(T->textDim);
-  D.drawString("DEL=exit  ;/.=sel  +/-=chg", SCREEN_W - 6, 13, 1);
+  D.drawString("DEL=exit  ;/.=sel  +/-=chg", SCREEN_W - 8, 10, 1);
 
   const int NROWS = 4;
   const char *labels[NROWS] = {"Seek step", "WiFi power save", "Brightness",
@@ -1556,10 +1200,12 @@ void drawSettingsMenu() {
   for (int i = 0; i < NROWS; i++) {
     int y = listY + i * rowH;
     bool sel = (i == settingsSel);
-    if (sel)
-      D.fillRect(5, y, SCREEN_W - 10, rowH, T->selRow);
+    if (sel) {
+      D.fillRect(0, y, SCREEN_W, rowH, T->selRow);
+      D.fillRect(0, y, 3, rowH, T->accent2);
+    }
     D.setTextDatum(middle_left);
-    D.setTextColor(sel ? T->accent2 : T->textMid);
+    D.setTextColor(sel ? T->textBright : T->textMid);
     D.drawString(labels[i], 12, y + rowH / 2, 1);
     D.setTextDatum(middle_right);
     D.setTextColor(sel ? T->accent1 : T->textBright);
@@ -1568,7 +1214,7 @@ void drawSettingsMenu() {
 
   D.setTextDatum(middle_center);
   D.setTextColor(T->textDim);
-  D.drawString("ENTER=toggle  M/DEL=close", SCREEN_W / 2, SCREEN_H - 8, 1);
+  D.drawString("ENTER=TOGGLE  M/DEL=CLOSE", SCREEN_W / 2, SCREEN_H - 8, 1);
 }
 
 void enterSettingsMenu() {
@@ -1632,17 +1278,13 @@ void handleSettingsInput(Keyboard_Class::KeysState &ks) {
     drawSettingsMenu();
 }
 
-// ---------------------------------------------------------------------------
-// Debug overlay (toggle with 'd' in music and radio modes)
-// Live system diagnostics: heap, min-heap, radio buffer fill, codec, RSSI,
-// uptime, battery. The main loop refreshes it every 500ms while open.
-// ---------------------------------------------------------------------------
+// Debug overlay ('d'; refreshed every 500ms while open)
 void drawDebug() {
   auto &D = M5Cardputer.Display;
   drawOverlayFrame("DEBUG");
 
-  const int y0 = 28;
-  const int rowH = 13;
+  const int y0 = 29;
+  const int rowH = 12;
   auto row = [&](int i, const char *label, const String &val) {
     int y = y0 + i * rowH;
     D.setTextDatum(middle_left);
@@ -1703,7 +1345,7 @@ void drawDebug() {
 
   D.setTextDatum(middle_center);
   D.setTextColor(T->textDim);
-  D.drawString("d=close", SCREEN_W / 2, SCREEN_H - 11, 1);
+  D.drawString("D=CLOSE", SCREEN_W / 2, SCREEN_H - 8, 1);
 }
 
 void toggleDebug() {

@@ -302,8 +302,12 @@ void pauseAudio() {
   M5Cardputer.Speaker.stop(0);
   isPlaying = false;
   isPaused = true;
-  drawHeader();
-  drawStatus();
+  if (fullPlayerMode) {
+    drawFullPlayer();
+  } else {
+    drawHeader();
+    drawStatus();
+  }
 }
 
 void resumeAudio() {
@@ -313,8 +317,12 @@ void resumeAudio() {
   trackStartMs = millis();
   isPlaying = true;
   isPaused = false;
-  drawHeader();
-  drawStatus();
+  if (fullPlayerMode) {
+    drawFullPlayer();
+  } else {
+    drawHeader();
+    drawStatus();
+  }
 }
 
 void pumpAudio() {
@@ -401,7 +409,10 @@ void seekTrack(int delta_ms) {
       }
     }
 
-    drawStatus();
+    if (fullPlayerMode)
+      drawFullPlayer();
+    else
+      drawStatus();
   } else if (mp3) {
     size_t sz = items[currentTrack].fileSize;
     if (sz == 0 && fileSrc)
@@ -455,7 +466,10 @@ void seekTrack(int delta_ms) {
       trackStartMs -= delta_ms;
     }
 
-    drawStatus();
+    if (fullPlayerMode)
+      drawFullPlayer();
+    else
+      drawStatus();
   }
 }
 
