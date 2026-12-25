@@ -4,19 +4,20 @@
 #include "Radio.h"
 #include "UI.h"
 #include <SD.h>
+#include <device/dcd.h>
 #include <esp_rom_crc.h>
 #include <ff.h>
-#include <diskio.h>
-#include <device/dcd.h>
 #include <string.h>
 #include <tusb.h>
+
+// keep after ff.h: FatFs defines BYTE/DWORD and renames disk_read
+#include <diskio.h>
 
 #include "esp_private/usb_phy.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/rtc_cntl_struct.h"
 #include "soc/system_struct.h"
 #include "soc/usb_serial_jtag_struct.h"
-#include "soc/usb_wrap_struct.h"
 
 // USB disk mode: the SD card shows up on the PC as a disk over USB MSC.
 // Lifecycle adapted from m5launcher's massStorage.cpp.
@@ -52,11 +53,7 @@ const uint8_t kConfigDescriptor[] = {
 };
 
 const char *kUsbStrings[] = {
-    "",
-    "BrokenSignal",
-    "Cardputer SD",
-    "BS-Next",
-    "MSC",
+    "", "BrokenSignal", "Cardputer SD", "BS-Next", "MSC",
 };
 
 usb_phy_handle_t s_usbPhy = nullptr;
@@ -72,7 +69,7 @@ bool readSectors(uint8_t *dst, uint32_t sector, uint32_t count) {
 }
 
 constexpr uint32_t kSdDefaultHz = 4000000; // Arduino SD.begin() default
-constexpr uint32_t kMscSdHz = 40000000;
+constexpr uint32_t kMscSdHz = 25000000;    // SD lib clamps data clock to 25 MHz
 constexpr size_t kProbeSectors = 16;
 
 // a few from the start of the card plus some spread across it
@@ -101,6 +98,15 @@ bool mountSdAt(uint32_t hz) {
   return SD.begin(SD_CS, SPI, hz);
 }
 
+bool mountSdDefault() {
+  for (int i = 0; i < 2; i++) {
+    if (mountSdAt(kSdDefaultHz))
+      return true;
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  return false;
+}
+
 // try faster clocks while the card is exported, verify by rereading,
 // fall back to the default clock
 void raiseSdClockForMsc() {
@@ -110,12 +116,13 @@ void raiseSdClockForMsc() {
   if (total < kProbeSectors)
     return;
 
-  uint32_t sectors[kProbeSectors], reference[kProbeSectors], check[kProbeSectors];
+  uint32_t sectors[kProbeSectors], reference[kProbeSectors],
+      check[kProbeSectors];
   probeSectors(total, sectors);
   if (!probeCrcs(sectors, reference, total))
     return;
 
-  const uint32_t candidates[] = {kMscSdHz, kMscSdHz / 2};
+  const uint32_t candidates[] = {kMscSdHz, 20000000};
   for (uint32_t hz : candidates) {
     if (hz <= kSdDefaultHz)
       continue;
@@ -124,7 +131,7 @@ void raiseSdClockForMsc() {
         memcmp(reference, check, sizeof(reference)) == 0)
       return;
   }
-  mountSdAt(kSdDefaultHz);
+  mountSdDefault();
 }
 
 void resetUsbDevicePeripheral() {
@@ -253,7 +260,8 @@ extern "C" uint8_t const *tud_descriptor_configuration_cb(uint8_t index) {
   return kConfigDescriptor;
 }
 
-extern "C" uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
+extern "C" uint16_t const *tud_descriptor_string_cb(uint8_t index,
+                                                    uint16_t langid) {
   (void)langid;
   static uint16_t desc[32];
   uint8_t chrCount = 0;
@@ -332,9 +340,8 @@ extern "C" int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16],
 }
 
 // raw sector access is safe: the app never touches the SD while usbMode is on
-extern "C" int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba,
-                                     uint32_t offset, void *buffer,
-                                     uint32_t bufsize) {
+extern "C" int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
+                                     void *buffer, uint32_t bufsize) {
   const uint32_t sec = SD.sectorSize();
   if (sec == 0 || sec > 512) {
     tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00);
@@ -348,8 +355,8 @@ extern "C" int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba,
   uint8_t *dst = reinterpret_cast<uint8_t *>(buffer);
 
   while (remaining > 0) {
-    uint32_t chunk = remaining < sec - sectorOffset ? remaining
-                                                    : sec - sectorOffset;
+    uint32_t chunk =
+        remaining < sec - sectorOffset ? remaining : sec - sectorOffset;
     uint32_t count = 1;
 
     if (sectorOffset == 0 && chunk == sec) {
@@ -392,8 +399,8 @@ extern "C" int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba,
   uint8_t *src = buffer;
 
   while (remaining > 0) {
-    uint32_t chunk = remaining < sec - sectorOffset ? remaining
-                                                    : sec - sectorOffset;
+    uint32_t chunk =
+        remaining < sec - sectorOffset ? remaining : sec - sectorOffset;
 
     if (sectorOffset == 0 && chunk == sec) {
       if (!SD.writeRAW(src, sectorLba)) {
@@ -451,8 +458,7 @@ void enterUsbMode() {
   usbSdSectorSize = (uint16_t)SD.sectorSize();
 
   if (sectors == 0 || !beginUsb()) {
-    SD.end();
-    SD.begin(SD_CS);
+    mountSdDefault();
     if (usbModeFromRadio) {
       drawRadioAll();
     } else {
@@ -475,8 +481,7 @@ void exitUsbMode() {
   endUsb();
 
   // remount drops the FAT cache so host-written files show up
-  SD.end();
-  bool ok = SD.begin(SD_CS);
+  bool ok = mountSdDefault();
 
   usbMode = false;
   usbEjectedByPc = false;
