@@ -1,5 +1,4 @@
 #include "UI.h"
-#include "Browser.h"
 #include "Player.h"
 #include "Radio.h"
 #include "UsbMsc.h"
