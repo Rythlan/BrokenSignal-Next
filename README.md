@@ -2,7 +2,7 @@
 
 An audio player and web radio for the **Cardputer ADV**. 
 
-This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into a organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, a blocky UI with fullscreen player, and more stable AAC radio stream playback.
+This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into an organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, a blocky UI with fullscreen player, and more stable AAC radio stream playback.
 
 > ⚠️ **Status:** Stable release. All features work as intended; future changes will be small and focused on stability.
 
