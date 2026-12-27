@@ -21,7 +21,7 @@ extern AudioGeneratorMP3 *mp3;
 extern AudioGeneratorAAC *aac;
 extern AudioGeneratorWAV *wavGen;
 extern AudioGeneratorOpus *opusGen;
-extern AudioFileSourceSD *fileSrc;
+extern AudioFileSource *fileSrc;
 extern AudioFileSourceID3 *id3Src;
 extern AudioFileSourceM4A *m4aSrc;
 extern AudioOutputM5Speaker *output;

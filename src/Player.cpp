@@ -142,12 +142,18 @@ unsigned long readMP3Duration(const char *path, size_t fileSize) {
                          ((uint32_t)bitrateKbps * 1000) * 1000);
 }
 
-static unsigned long readWAVDuration(const char *path) {
+struct WavInfo {
+  uint32_t byteRate = 0;
+  uint32_t dataOffset = 0;
+  uint32_t dataSize = 0;
+  uint16_t blockAlign = 0;
+};
+
+static bool readWAVInfo(const char *path, WavInfo &info) {
   File f = SD.open(path);
   if (!f)
-    return 0;
+    return false;
   uint8_t h[16];
-  uint32_t byteRate = 0, dataSize = 0;
   bool haveFmt = false, haveData = false;
   if (f.read(h, 12) == 12 && memcmp(h, "RIFF", 4) == 0 &&
       memcmp(h + 8, "WAVE", 4) == 0) {
@@ -156,14 +162,18 @@ static unsigned long readWAVDuration(const char *path) {
                        ((uint32_t)h[6] << 16) | ((uint32_t)h[7] << 24);
       if (memcmp(h, "fmt ", 4) == 0) {
         if (csize >= 16 && f.read(h, 16) == 16) {
-          byteRate = (uint32_t)h[8] | ((uint32_t)h[9] << 8) |
-                     ((uint32_t)h[10] << 16) | ((uint32_t)h[11] << 24);
+          info.byteRate = (uint32_t)h[8] | ((uint32_t)h[9] << 8) |
+                          ((uint32_t)h[10] << 16) | ((uint32_t)h[11] << 24);
+          info.blockAlign = (uint16_t)h[12] | ((uint16_t)h[13] << 8);
           haveFmt = true;
         }
         if (csize > 16)
           f.seek(f.position() + (csize - 16));
+        if (csize & 1)
+          f.seek(f.position() + 1);
       } else if (memcmp(h, "data", 4) == 0) {
-        dataSize = csize;
+        info.dataOffset = f.position();
+        info.dataSize = csize;
         haveData = true;
         break;
       } else {
@@ -174,11 +184,21 @@ static unsigned long readWAVDuration(const char *path) {
     }
   }
   f.close();
-  if (!haveFmt || !haveData || byteRate == 0 || dataSize == 0 ||
-      dataSize == 0xFFFFFFFF)
-    return 0;
-  return (unsigned long)((uint64_t)dataSize * 1000 / byteRate);
+  return haveFmt && haveData && info.byteRate != 0 && info.dataSize != 0 &&
+         info.dataSize != 0xFFFFFFFF;
 }
+
+static unsigned long readWAVDuration(const char *path) {
+  WavInfo info;
+  if (!readWAVInfo(path, info))
+    return 0;
+  return (unsigned long)((uint64_t)info.dataSize * 1000 / info.byteRate);
+}
+
+class SeekableWAV : public AudioGeneratorWAV {
+public:
+  void setRemaining(uint32_t n) { availBytes = n; }
+};
 
 // OGG-Opus duration: granule position of the last (EOS) page, @48kHz.
 static unsigned long readOpusDuration(const char *path, size_t fileSize) {
@@ -214,6 +234,155 @@ static unsigned long readOpusDuration(const char *path, size_t fileSize) {
     return 0;
   unsigned long dur = (unsigned long)(granule / 48); // 48k samples -> ms
   return (dur > 1000 && dur < 12UL * 3600 * 1000) ? dur : 0;
+}
+
+struct OpusPage {
+  uint32_t off;
+  uint32_t gran;
+};
+static OpusPage *opusPages = nullptr;
+static uint16_t opusPageCount = 0;
+static uint16_t opusPageCap = 0;
+static bool opusPageFull = false;
+static bool opusScanDone = false;
+static uint32_t opusScanPos = 0;
+static uint32_t opusScanPrevGran = 0;
+static uint32_t opusLastOff = 0;
+static uint32_t opusCacheFileSize = 0;
+static String opusCachePath;
+
+static void clearOpusIndex() {
+  free(opusPages);
+  opusPages = nullptr;
+  opusPageCount = 0;
+  opusPageCap = 0;
+  opusPageFull = false;
+  opusScanDone = false;
+  opusScanPos = 0;
+  opusScanPrevGran = 0;
+  opusLastOff = 0;
+  opusCacheFileSize = 0;
+  opusCachePath = "";
+}
+
+static bool readOggPage(AudioFileSource *src, uint32_t off, uint32_t fileSize,
+                        uint32_t &next, uint64_t &gran, uint8_t &flags) {
+  uint8_t h[282];
+  if (!src->seek((int32_t)off, SEEK_SET))
+    return false;
+  uint32_t want = fileSize - off;
+  if (want > sizeof(h))
+    want = sizeof(h);
+  uint32_t got = src->read(h, want);
+  if (got < 27 || memcmp(h, "OggS", 4) != 0 || h[4] != 0)
+    return false;
+  uint8_t nseg = h[26];
+  if (got < 27u + nseg)
+    return false;
+  uint64_t g = 0;
+  for (int i = 13; i >= 6; i--)
+    g = (g << 8) | h[i];
+  uint32_t body = 0;
+  for (int i = 0; i < nseg; i++)
+    body += h[27 + i];
+  uint32_t n = off + 27u + nseg + body;
+  if (n <= off)
+    return false;
+  next = n;
+  gran = g;
+  flags = h[5];
+  return true;
+}
+
+static void appendOpusPage(uint32_t off, uint32_t gran) {
+  if (opusPageFull)
+    return;
+  if (opusPageCount >= opusPageCap) {
+    uint16_t cap = opusPageCap ? (uint16_t)(opusPageCap * 2) : 64;
+    if (cap > 4096)
+      cap = 4096;
+    if (cap <= opusPageCount) {
+      opusPageFull = true;
+      return;
+    }
+    OpusPage *p = (OpusPage *)realloc(opusPages, cap * sizeof(OpusPage));
+    if (!p) {
+      opusPageFull = true;
+      return;
+    }
+    opusPages = p;
+    opusPageCap = cap;
+  }
+  opusPages[opusPageCount].off = off;
+  opusPages[opusPageCount].gran = gran;
+  opusPageCount++;
+  if (opusPageCount >= 4096)
+    opusPageFull = true;
+}
+
+// Seek to the Ogg page starting at or just before targetMs (cached page index).
+static bool seekOpusTo(const String &path, AudioFileSource *src,
+                       unsigned long targetMs) {
+  uint32_t fileSize = src->getSize();
+  if (fileSize < 27)
+    return false;
+  if (opusCachePath != path || opusCacheFileSize != fileSize) {
+    clearOpusIndex();
+    opusCachePath = path;
+    opusCacheFileSize = fileSize;
+  }
+  uint64_t target64 = (uint64_t)targetMs * 48ULL;
+  uint32_t target =
+      target64 > 0xFFFFFFF0ULL ? 0xFFFFFFF0U : (uint32_t)target64;
+  uint32_t chosen = 0;
+  bool found = false;
+
+  int lo = 0, hi = opusPageCount;
+  while (lo < hi) {
+    int mid = (lo + hi) >> 1;
+    if (opusPages[mid].gran > target)
+      hi = mid;
+    else
+      lo = mid + 1;
+  }
+  if (lo < opusPageCount) {
+    chosen = opusPages[lo].off;
+    found = true;
+  } else if (!opusScanDone) {
+    uint32_t off = opusScanPos;
+    while (off + 27 <= fileSize) {
+      uint32_t next;
+      uint64_t g;
+      uint8_t flags;
+      if (!readOggPage(src, off, fileSize, next, g, flags)) {
+        opusScanDone = true;
+        break;
+      }
+      if (!(flags & 0x02) && g > 0 && g != ~(uint64_t)0 &&
+          g <= 0xFFFFFFFFULL) {
+        uint32_t gg = (uint32_t)g;
+        opusLastOff = off;
+        opusScanPrevGran = gg;
+        appendOpusPage(off, gg);
+        if (gg > target) {
+          chosen = off;
+          found = true;
+          off = next;
+          break;
+        }
+      }
+      off = next;
+    }
+    opusScanPos = off;
+    if (off + 27 > fileSize)
+      opusScanDone = true;
+  }
+  if (!found) {
+    if (!opusLastOff)
+      return false;
+    chosen = opusLastOff;
+  }
+  return src->seek((int32_t)chosen, SEEK_SET);
 }
 
 unsigned long readAudioDuration(const String &path, size_t fileSize) {
@@ -407,6 +576,7 @@ void stopAudio() {
   }
   if (output)
     output->stop();
+  clearOpusIndex();
   isPlaying = false;
   isPaused = false;
 }
@@ -614,6 +784,88 @@ void seekTrack(int delta_ms) {
     } else {
       trackStartMs -= delta_ms;
     }
+
+    if (fullPlayerMode)
+      drawFullPlayerProgress();
+    else
+      drawStatus();
+  } else if (wavGen || opusGen) {
+    bool isOpus = (opusGen != nullptr);
+    long long cur =
+        (long long)pausedElapsedMs +
+        (isPaused ? 0LL : (long long)(millis() - trackStartMs));
+    long long target = cur + delta_ms;
+    if (target >= (long long)dur) {
+      int next = (repeatMode == 1) ? currentTrack : pickNextTrack();
+      if (next >= 0)
+        startTrack(next);
+      else {
+        stopAudio();
+        currentTrack = -1;
+        drawAll();
+      }
+      return;
+    }
+    if (target < 0)
+      target = 0;
+
+    bool wasPaused = isPaused;
+    output->stop();
+    if (wavGen) {
+      if (wavGen->isRunning())
+        wavGen->stop();
+      delete wavGen;
+      wavGen = nullptr;
+    }
+    if (opusGen) {
+      if (opusGen->isRunning())
+        opusGen->stop();
+      delete opusGen;
+      opusGen = nullptr;
+    }
+    if (fileSrc) {
+      delete fileSrc;
+      fileSrc = nullptr;
+    }
+
+    fileSrc = new AudioFileSourceSD(path.c_str());
+    bool ok = false;
+    if (isOpus) {
+      opusGen = new AudioGeneratorOpus();
+      ok = opusGen->begin(fileSrc, output);
+      if (ok)
+        ok = seekOpusTo(path, fileSrc, (unsigned long)target);
+    } else {
+      WavInfo info;
+      SeekableWAV *w = new SeekableWAV();
+      wavGen = w;
+      ok = readWAVInfo(path.c_str(), info) && wavGen->begin(fileSrc, output);
+      if (ok) {
+        uint64_t off = (uint64_t)target * info.byteRate / 1000;
+        if (off > info.dataSize)
+          off = info.dataSize;
+        if (info.blockAlign)
+          off -= off % info.blockAlign;
+        if (!fileSrc->seek((int32_t)(info.dataOffset + off), SEEK_SET))
+          ok = false;
+        else
+          w->setRemaining((uint32_t)(info.dataSize - off));
+      }
+    }
+
+    if (!ok) {
+      stopAudio();
+      showHdrMsg("TRACK ERROR");
+      drawAll();
+      return;
+    }
+
+    isPaused = wasPaused;
+    isPlaying = !wasPaused;
+    pausedElapsedMs = (unsigned long)target;
+    trackStartMs = millis();
+    if (isPaused)
+      M5Cardputer.Speaker.stop(0);
 
     if (fullPlayerMode)
       drawFullPlayerProgress();
