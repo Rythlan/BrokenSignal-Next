@@ -10,6 +10,8 @@
 #include <AudioFileSourceSD.h>
 #include <AudioGeneratorAAC.h>
 #include <AudioGeneratorMP3.h>
+#include <AudioGeneratorOpus.h>
+#include <AudioGeneratorWAV.h>
 #include <M5Cardputer.h>
 #include <SD.h>
 #include <WiFi.h>
@@ -17,6 +19,8 @@
 
 extern AudioGeneratorMP3 *mp3;
 extern AudioGeneratorAAC *aac;
+extern AudioGeneratorWAV *wavGen;
+extern AudioGeneratorOpus *opusGen;
 extern AudioFileSourceSD *fileSrc;
 extern AudioFileSourceID3 *id3Src;
 extern AudioFileSourceM4A *m4aSrc;

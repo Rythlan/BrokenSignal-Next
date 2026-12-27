@@ -88,7 +88,8 @@ void scanFolderNow(int idx) {
       if (f.isDirectory()) {
         subDirs.push_back(fullPath);
         subDirNames.push_back(nm);
-      } else if (lo.endsWith(".mp3") || lo.endsWith(".m4a")) {
+      } else if (lo.endsWith(".mp3") || lo.endsWith(".m4a") ||
+                 lo.endsWith(".wav") || lo.endsWith(".opus")) {
         totalTrackCount++;
         NameEntry ne;
         ne.fullPath = fullPath;
@@ -171,9 +172,7 @@ void scanFolderNow(int idx) {
     te.fileSize = ne.fileSize;
     te.isM4A = ne.isM4A;
     te.label = ne.label;
-    te.durationMs = ne.isM4A
-                        ? readM4ADuration(ne.fullPath.c_str())
-                        : readMP3Duration(ne.fullPath.c_str(), ne.fileSize);
+    te.durationMs = readAudioDuration(ne.fullPath, ne.fileSize);
     allFolders[idx].tracks.push_back(te);
   }
 
@@ -381,12 +380,7 @@ void loadRecentView() {
         continue;
       bi.fileSize = f.size();
       f.close();
-      String lo = recentPaths[i];
-      lo.toLowerCase();
-      if (lo.endsWith(".m4a"))
-        bi.durationMs = readM4ADuration(recentPaths[i].c_str());
-      else
-        bi.durationMs = readMP3Duration(recentPaths[i].c_str(), bi.fileSize);
+      bi.durationMs = readAudioDuration(recentPaths[i], bi.fileSize);
     }
 
     int sl = recentPaths[i].lastIndexOf('/');

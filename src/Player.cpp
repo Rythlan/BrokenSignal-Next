@@ -142,21 +142,101 @@ unsigned long readMP3Duration(const char *path, size_t fileSize) {
                          ((uint32_t)bitrateKbps * 1000) * 1000);
 }
 
+static unsigned long readWAVDuration(const char *path) {
+  File f = SD.open(path);
+  if (!f)
+    return 0;
+  uint8_t h[16];
+  uint32_t byteRate = 0, dataSize = 0;
+  bool haveFmt = false, haveData = false;
+  if (f.read(h, 12) == 12 && memcmp(h, "RIFF", 4) == 0 &&
+      memcmp(h + 8, "WAVE", 4) == 0) {
+    while (f.read(h, 8) == 8) {
+      uint32_t csize = (uint32_t)h[4] | ((uint32_t)h[5] << 8) |
+                       ((uint32_t)h[6] << 16) | ((uint32_t)h[7] << 24);
+      if (memcmp(h, "fmt ", 4) == 0) {
+        if (csize >= 16 && f.read(h, 16) == 16) {
+          byteRate = (uint32_t)h[8] | ((uint32_t)h[9] << 8) |
+                     ((uint32_t)h[10] << 16) | ((uint32_t)h[11] << 24);
+          haveFmt = true;
+        }
+        if (csize > 16)
+          f.seek(f.position() + (csize - 16));
+      } else if (memcmp(h, "data", 4) == 0) {
+        dataSize = csize;
+        haveData = true;
+        break;
+      } else {
+        f.seek(f.position() + csize);
+        if (csize & 1)
+          f.seek(f.position() + 1);
+      }
+    }
+  }
+  f.close();
+  if (!haveFmt || !haveData || byteRate == 0 || dataSize == 0 ||
+      dataSize == 0xFFFFFFFF)
+    return 0;
+  return (unsigned long)((uint64_t)dataSize * 1000 / byteRate);
+}
+
+// OGG-Opus duration: granule position of the last (EOS) page, @48kHz.
+static unsigned long readOpusDuration(const char *path, size_t fileSize) {
+  if (fileSize < 64)
+    return 0;
+  File f = SD.open(path);
+  if (!f)
+    return 0;
+  uint32_t scan = (fileSize < 8192) ? (uint32_t)fileSize : 8192;
+  uint8_t *buf = (uint8_t *)malloc(scan);
+  if (!buf) {
+    f.close();
+    return 0;
+  }
+  uint64_t granule = 0;
+  bool found = false;
+  f.seek(fileSize - scan);
+  if ((uint32_t)f.read(buf, scan) == scan) {
+    for (uint32_t i = scan - 27 + 1; i-- > 0;) {
+      if (buf[i] == 'O' && buf[i + 1] == 'g' && buf[i + 2] == 'g' &&
+          buf[i + 3] == 'S' && buf[i + 4] == 0 && (buf[i + 5] & 0x04)) {
+        granule = 0;
+        for (int j = 13; j >= 6; j--)
+          granule = (granule << 8) | buf[i + j];
+        found = true;
+        break;
+      }
+    }
+  }
+  free(buf);
+  f.close();
+  if (!found || granule == 0)
+    return 0;
+  unsigned long dur = (unsigned long)(granule / 48); // 48k samples -> ms
+  return (dur > 1000 && dur < 12UL * 3600 * 1000) ? dur : 0;
+}
+
+unsigned long readAudioDuration(const String &path, size_t fileSize) {
+  String lo = path;
+  lo.toLowerCase();
+  if (lo.endsWith(".m4a"))
+    return readM4ADuration(path.c_str());
+  if (lo.endsWith(".mp3"))
+    return readMP3Duration(path.c_str(), fileSize);
+  if (lo.endsWith(".wav"))
+    return readWAVDuration(path.c_str());
+  if (lo.endsWith(".opus"))
+    return readOpusDuration(path.c_str(), fileSize);
+  return 0;
+}
+
 unsigned long estimateDuration(int idx) {
   if (idx < 0 || idx >= (int)items.size() || items[idx].isFolder)
     return 3UL * 60 * 1000;
   if (items[idx].durationMs > 0)
     return items[idx].durationMs;
 
-  unsigned long dur = 0;
-  String p = items[idx].path;
-  String lo = p;
-  lo.toLowerCase();
-
-  if (lo.endsWith(".m4a"))
-    dur = readM4ADuration(p.c_str());
-  else if (lo.endsWith(".mp3"))
-    dur = readMP3Duration(p.c_str(), items[idx].fileSize);
+  unsigned long dur = readAudioDuration(items[idx].path, items[idx].fileSize);
 
   if (dur > 0) {
     items[idx].durationMs = dur;
@@ -211,6 +291,30 @@ void startTrack(int idx) {
       delete aac;
       aac = nullptr;
       isPlaying = false;
+      drawAll();
+      return;
+    }
+  } else if (lo.endsWith(".wav") || lo.endsWith(".opus")) {
+    bool isOpus = lo.endsWith(".opus");
+    evictFolderCachesForHeap(isOpus ? 80 * 1024 : 60 * 1024);
+    if (isRecentView && !SD.exists(path.c_str())) {
+      isPlaying = false;
+      showHdrMsg("FILE NOT FOUND");
+      drawAll();
+      return;
+    }
+    fileSrc = new AudioFileSourceSD(path.c_str());
+    bool ok;
+    if (isOpus) {
+      opusGen = new AudioGeneratorOpus();
+      ok = opusGen->begin(fileSrc, output);
+    } else {
+      wavGen = new AudioGeneratorWAV();
+      ok = wavGen->begin(fileSrc, output);
+    }
+    if (!ok) {
+      stopAudio();
+      showHdrMsg("TRACK ERROR");
       drawAll();
       return;
     }
@@ -276,6 +380,18 @@ void stopAudio() {
     delete aac;
     aac = nullptr;
   }
+  if (wavGen) {
+    if (wavGen->isRunning())
+      wavGen->stop();
+    delete wavGen;
+    wavGen = nullptr;
+  }
+  if (opusGen) {
+    if (opusGen->isRunning())
+      opusGen->stop();
+    delete opusGen;
+    opusGen = nullptr;
+  }
   if (id3Src) {
     delete id3Src;
     id3Src = nullptr;
@@ -312,7 +428,7 @@ void pauseAudio() {
 }
 
 void resumeAudio() {
-  if (!isPaused || (!mp3 && !aac))
+  if (!isPaused || (!mp3 && !aac && !wavGen && !opusGen))
     return;
   output->begin();
   trackStartMs = millis();
@@ -330,9 +446,11 @@ void resumeAudio() {
 void pumpAudio() {
   if (!isPlaying)
     return;
-  AudioGenerator *gen = mp3   ? (AudioGenerator *)mp3
-                        : aac ? (AudioGenerator *)aac
-                              : nullptr;
+  AudioGenerator *gen = mp3     ? (AudioGenerator *)mp3
+                        : aac   ? (AudioGenerator *)aac
+                        : wavGen ? (AudioGenerator *)wavGen
+                        : opusGen ? (AudioGenerator *)opusGen
+                                  : nullptr;
   if (!gen)
     return;
   if (!gen->isRunning())

@@ -9,6 +9,9 @@
 #include <SPI.h>
 #include <WiFi.h>
 
+// Opus decoder uses ~13 KB stack; Arduino loop task default is 8 KB.
+SET_LOOP_TASK_STACK_SIZE(24 * 1024);
+
 void setup() {
   Serial.begin(115200);
 
