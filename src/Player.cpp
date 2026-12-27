@@ -1,7 +1,6 @@
 #include "Player.h"
 #include "Browser.h"
 #include "UI.h"
-#include <algorithm>
 
 unsigned long readM4ADuration(const char *path) {
   File f = SD.open(path);
@@ -207,17 +206,27 @@ static unsigned long readOpusDuration(const char *path, size_t fileSize) {
   File f = SD.open(path);
   if (!f)
     return 0;
-  uint32_t scan = (fileSize < 8192) ? (uint32_t)fileSize : 8192;
-  uint8_t *buf = (uint8_t *)malloc(scan);
-  if (!buf) {
-    f.close();
-    return 0;
-  }
+  const uint32_t CHUNK = 1024;
+  const uint32_t MAX_SCAN = 66 * 1024;
+  uint32_t minStart =
+      (fileSize > MAX_SCAN) ? (uint32_t)fileSize - MAX_SCAN : 0;
+  uint32_t winEnd = (uint32_t)fileSize;
+  uint8_t buf[CHUNK + 27];
   uint64_t granule = 0;
   bool found = false;
-  f.seek(fileSize - scan);
-  if ((uint32_t)f.read(buf, scan) == scan) {
-    for (uint32_t i = scan - 27 + 1; i-- > 0;) {
+  while (winEnd > minStart && !found) {
+    uint32_t winStart =
+        (winEnd > minStart + CHUNK) ? winEnd - CHUNK : minStart;
+    uint32_t len = winEnd - winStart;
+    uint32_t extra = (uint32_t)fileSize - winEnd;
+    if (extra > 27)
+      extra = 27;
+    if (!f.seek(winStart) ||
+        (uint32_t)f.read(buf, len + extra) != len + extra)
+      break;
+    for (uint32_t i = len; i-- > 0;) {
+      if (i + 27 > len + extra)
+        continue;
       if (buf[i] == 'O' && buf[i + 1] == 'g' && buf[i + 2] == 'g' &&
           buf[i + 3] == 'S' && buf[i + 4] == 0 && (buf[i + 5] & 0x04)) {
         granule = 0;
@@ -227,12 +236,12 @@ static unsigned long readOpusDuration(const char *path, size_t fileSize) {
         break;
       }
     }
+    winEnd = winStart;
   }
-  free(buf);
   f.close();
   if (!found || granule == 0)
     return 0;
-  unsigned long dur = (unsigned long)(granule / 48); // 48k samples -> ms
+  unsigned long dur = (unsigned long)(granule / 48);
   return (dur > 1000 && dur < 12UL * 3600 * 1000) ? dur : 0;
 }
 
@@ -536,7 +545,7 @@ int pickNextTrack() {
   return -1;
 }
 
-void stopAudio() {
+static void releasePlayback() {
   if (mp3) {
     if (mp3->isRunning())
       mp3->stop();
@@ -574,11 +583,26 @@ void stopAudio() {
     delete m4aSrc;
     m4aSrc = nullptr;
   }
+}
+
+void stopAudio() {
+  releasePlayback();
   if (output)
     output->stop();
   clearOpusIndex();
   isPlaying = false;
   isPaused = false;
+}
+
+static void advanceAfterEnd() {
+  int next = (repeatMode == 1) ? currentTrack : pickNextTrack();
+  if (next >= 0)
+    startTrack(next);
+  else {
+    stopAudio();
+    currentTrack = -1;
+    drawAll();
+  }
 }
 
 void pauseAudio() {
@@ -625,16 +649,8 @@ void pumpAudio() {
     return;
   if (!gen->isRunning())
     return;
-  if (!gen->loop()) {
-    stopAudio();
-    int next = (repeatMode == 1) ? currentTrack : pickNextTrack();
-    if (next >= 0)
-      startTrack(next);
-    else {
-      currentTrack = -1;
-      drawAll();
-    }
-  }
+  if (!gen->loop())
+    advanceAfterEnd();
 }
 
 void saveSettings() {
@@ -672,14 +688,7 @@ void seekTrack(int delta_ms) {
         curSample + ((int64_t)delta_ms * m4aSrc->getSampleCount() / dur);
 
     if (targetSample >= (int64_t)m4aSrc->getSampleCount()) {
-      int next = (repeatMode == 1) ? currentTrack : pickNextTrack();
-      if (next >= 0)
-        startTrack(next);
-      else {
-        stopAudio();
-        currentTrack = -1;
-        drawAll();
-      }
+      advanceAfterEnd();
       return;
     }
     if (targetSample < 0)
@@ -744,32 +753,14 @@ void seekTrack(int delta_ms) {
     int64_t newPos = curPos + delta;
 
     if (newPos >= (int64_t)sz) {
-      int next = (repeatMode == 1) ? currentTrack : pickNextTrack();
-      if (next >= 0)
-        startTrack(next);
-      else {
-        stopAudio();
-        currentTrack = -1;
-        drawAll();
-      }
+      advanceAfterEnd();
       return;
     }
     if (newPos < 0)
       newPos = 0;
 
     output->stop();
-    if (mp3->isRunning())
-      mp3->stop();
-    delete mp3;
-    mp3 = nullptr;
-    if (id3Src) {
-      delete id3Src;
-      id3Src = nullptr;
-    }
-    if (fileSrc) {
-      delete fileSrc;
-      fileSrc = nullptr;
-    }
+    releasePlayback();
 
     fileSrc = new AudioFileSourceSD(path.c_str());
     fileSrc->seek((uint32_t)newPos, SEEK_SET);
@@ -796,14 +787,7 @@ void seekTrack(int delta_ms) {
         (isPaused ? 0LL : (long long)(millis() - trackStartMs));
     long long target = cur + delta_ms;
     if (target >= (long long)dur) {
-      int next = (repeatMode == 1) ? currentTrack : pickNextTrack();
-      if (next >= 0)
-        startTrack(next);
-      else {
-        stopAudio();
-        currentTrack = -1;
-        drawAll();
-      }
+      advanceAfterEnd();
       return;
     }
     if (target < 0)
@@ -811,22 +795,7 @@ void seekTrack(int delta_ms) {
 
     bool wasPaused = isPaused;
     output->stop();
-    if (wavGen) {
-      if (wavGen->isRunning())
-        wavGen->stop();
-      delete wavGen;
-      wavGen = nullptr;
-    }
-    if (opusGen) {
-      if (opusGen->isRunning())
-        opusGen->stop();
-      delete opusGen;
-      opusGen = nullptr;
-    }
-    if (fileSrc) {
-      delete fileSrc;
-      fileSrc = nullptr;
-    }
+    releasePlayback();
 
     fileSrc = new AudioFileSourceSD(path.c_str());
     bool ok = false;
