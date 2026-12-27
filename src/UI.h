@@ -2,9 +2,16 @@
 #include "State.h"
 void drawSplash(const char *statusLine);
 void drawAll();
+void drawUsbAll();
 void drawHeader();
-void drawTrackList();
+void drawTrackList(bool clear = true);
 void drawStatus();
+void drawFullPlayer();
+void drawFullPlayerTag();
+void drawFullPlayerProgress();
+void drawFullPlayerFooter();
+void toggleFullPlayer();
+void stepFullTrack(int dir);
 void toggleHelp();
 void drawHelp();
 void drawRadioAll();
