@@ -251,9 +251,28 @@ void stopRadioStream() {
   RDBG("[RADIO] stop\n");
 }
 
+static unsigned long radioStallMs = 0;
+static uint8_t radioAutoTries = 0;
+
+static void radioStreamLost() {
+  int oldPlaying = radioPlaying;
+  stopRadioStream();
+  radioStallMs = 0;
+  radioAutoTries = 0;
+  showHdrMsg("STREAM LOST");
+  RDBG("[RADIO] STREAM LOST\n");
+  if (oldPlaying >= 0)
+    drawRadioRow(oldPlaying);
+  drawRadioHeader();
+  drawRadioStatus();
+}
+
 void pumpRadioAudio() {
-  if (!radioIsPlaying)
+  if (!radioIsPlaying) {
+    radioStallMs = 0;
+    radioAutoTries = 0;
     return;
+  }
 
   if (radioBuf)
     radioBuf->loop();
@@ -264,20 +283,41 @@ void pumpRadioAudio() {
     return;
 
   if (!gen->isRunning()) {
-    int oldPlaying = radioPlaying;
-    stopRadioStream();
-    showHdrMsg("STREAM LOST");
-    RDBG("[RADIO] STREAM LOST (gen stopped)\n");
-    if (oldPlaying >= 0)
-      drawRadioRow(oldPlaying);
-    drawRadioHeader();
-    drawRadioStatus();
+    radioStreamLost();
     return;
   }
+
+  bool ok = true;
   for (int i = 0; i < 4; i++) {
-    if (!gen->loop())
+    if (!gen->loop()) {
+      ok = false;
       break;
+    }
   }
+  if (ok) {
+    radioStallMs = 0;
+    radioAutoTries = 0;
+    return;
+  }
+
+  // loop() false while still running = MP3 source starvation (MAD_FLOW_STOP).
+  if (!radioStallMs) {
+    radioStallMs = millis();
+    return;
+  }
+  if (millis() - radioStallMs < 3000)
+    return;
+  radioStallMs = 0;
+
+  if (radioAutoTries >= 2) {
+    radioStreamLost();
+    return;
+  }
+  radioAutoTries++;
+  int idx = radioPlaying;
+  showHdrMsg("RECONNECTING...");
+  RDBG("[RADIO] auto reconnect %d\n", radioAutoTries);
+  startRadioStream(idx);
 }
 
 void radioScrollEnsureVisible() {
