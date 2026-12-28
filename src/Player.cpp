@@ -855,10 +855,15 @@ void seekTrack(int delta_ms) {
     releasePlayback();
 
     fileSrc = new AudioFileSourceSD(path.c_str());
-    fileSrc->seek((uint32_t)newPos, SEEK_SET);
+    bool seekOk = fileSrc->seek((uint32_t)newPos, SEEK_SET);
     id3Src = new AudioFileSourceID3(fileSrc);
     mp3 = new AudioGeneratorMP3();
-    mp3->begin(id3Src, output);
+    if (!seekOk || !mp3->begin(id3Src, output)) {
+      stopAudio();
+      showHdrMsg("TRACK ERROR");
+      drawAll();
+      return;
+    }
     output->begin();
 
     if (isPaused) {
