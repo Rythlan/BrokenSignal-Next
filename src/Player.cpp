@@ -252,7 +252,8 @@ static unsigned long readFLACDuration(const char *path) {
 
 class SeekableFLAC : public AudioGeneratorFLAC {
 public:
-  bool seekMs(const FlacInfo &info, unsigned long ms) {
+  FlacInfo info;
+  bool seekMs(unsigned long ms) {
     if (!flac || !output || info.sampleRate == 0)
       return false;
     if (!FLAC__stream_decoder_process_until_end_of_metadata(flac))
@@ -562,8 +563,11 @@ void startTrack(int idx) {
     fileSrc = new AudioFileSourceSD(path.c_str());
     bool ok;
     if (isFlac) {
-      flacGen = new SeekableFLAC();
+      SeekableFLAC *flac = new SeekableFLAC();
+      flacGen = flac;
       ok = flacGen->begin(fileSrc, output);
+      if (ok)
+        readFLACInfo(path.c_str(), flac->info);
     } else if (isOpus) {
       opusGen = new AudioGeneratorOpus();
       ok = opusGen->begin(fileSrc, output);
@@ -883,49 +887,48 @@ void seekTrack(int delta_ms) {
       target = 0;
 
     bool wasPaused = isPaused;
-    output->stop();
-    releasePlayback();
-
-    fileSrc = new AudioFileSourceSD(path.c_str());
     bool ok = false;
     if (isFlac) {
-      FlacInfo info;
-      bool seekable = target > 0 && readFLACInfo(path.c_str(), info);
-      flacGen = new SeekableFLAC();
-      ok = flacGen->begin(fileSrc, output);
-      if (ok && seekable) {
-        if (!static_cast<SeekableFLAC *>(flacGen)
-                 ->seekMs(info, (unsigned long)target)) {
-          output->stop();
-          releasePlayback();
-          fileSrc = new AudioFileSourceSD(path.c_str());
-          flacGen = new SeekableFLAC();
-          ok = flacGen->begin(fileSrc, output);
-          target = 0;
-        }
-      } else if (target > 0) {
+      output->stop();
+      SeekableFLAC *flac = static_cast<SeekableFLAC *>(flacGen);
+      ok = flac->seekMs((unsigned long)target);
+      if (ok) {
+        output->begin();
+      } else {
+        releasePlayback();
+        fileSrc = new AudioFileSourceSD(path.c_str());
+        flac = new SeekableFLAC();
+        flacGen = flac;
+        ok = flacGen->begin(fileSrc, output);
+        if (ok)
+          readFLACInfo(path.c_str(), flac->info);
         target = 0;
       }
-    } else if (isOpus) {
-      opusGen = new AudioGeneratorOpus();
-      ok = opusGen->begin(fileSrc, output);
-      if (ok)
-        ok = seekOpusTo(path, fileSrc, (unsigned long)target);
     } else {
-      WavInfo info;
-      SeekableWAV *w = new SeekableWAV();
-      wavGen = w;
-      ok = readWAVInfo(path.c_str(), info) && wavGen->begin(fileSrc, output);
-      if (ok) {
-        uint64_t off = (uint64_t)target * info.byteRate / 1000;
-        if (off > info.dataSize)
-          off = info.dataSize;
-        if (info.blockAlign)
-          off -= off % info.blockAlign;
-        if (!fileSrc->seek((int32_t)(info.dataOffset + off), SEEK_SET))
-          ok = false;
-        else
-          w->setRemaining((uint32_t)(info.dataSize - off));
+      output->stop();
+      releasePlayback();
+      fileSrc = new AudioFileSourceSD(path.c_str());
+      if (isOpus) {
+        opusGen = new AudioGeneratorOpus();
+        ok = opusGen->begin(fileSrc, output);
+        if (ok)
+          ok = seekOpusTo(path, fileSrc, (unsigned long)target);
+      } else {
+        WavInfo info;
+        SeekableWAV *w = new SeekableWAV();
+        wavGen = w;
+        ok = readWAVInfo(path.c_str(), info) && wavGen->begin(fileSrc, output);
+        if (ok) {
+          uint64_t off = (uint64_t)target * info.byteRate / 1000;
+          if (off > info.dataSize)
+            off = info.dataSize;
+          if (info.blockAlign)
+            off -= off % info.blockAlign;
+          if (!fileSrc->seek((int32_t)(info.dataOffset + off), SEEK_SET))
+            ok = false;
+          else
+            w->setRemaining((uint32_t)(info.dataSize - off));
+        }
       }
     }
 
