@@ -89,7 +89,8 @@ void scanFolderNow(int idx) {
         subDirs.push_back(fullPath);
         subDirNames.push_back(nm);
       } else if (lo.endsWith(".mp3") || lo.endsWith(".m4a") ||
-                 lo.endsWith(".wav") || lo.endsWith(".opus")) {
+                 lo.endsWith(".wav") || lo.endsWith(".opus") ||
+                 lo.endsWith(".flac")) {
         totalTrackCount++;
         NameEntry ne;
         ne.fullPath = fullPath;

@@ -9,6 +9,7 @@
 #include <AudioFileSourceID3.h>
 #include <AudioFileSourceSD.h>
 #include <AudioGeneratorAAC.h>
+#include <AudioGeneratorFLAC.h>
 #include <AudioGeneratorMP3.h>
 #include <AudioGeneratorOpus.h>
 #include <AudioGeneratorWAV.h>
@@ -21,6 +22,7 @@ extern AudioGeneratorMP3 *mp3;
 extern AudioGeneratorAAC *aac;
 extern AudioGeneratorWAV *wavGen;
 extern AudioGeneratorOpus *opusGen;
+extern AudioGeneratorFLAC *flacGen;
 extern AudioFileSource *fileSrc;
 extern AudioFileSourceID3 *id3Src;
 extern AudioFileSourceM4A *m4aSrc;

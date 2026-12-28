@@ -4,6 +4,7 @@ AudioGeneratorMP3 *mp3 = nullptr;
 AudioGeneratorAAC *aac = nullptr;
 AudioGeneratorWAV *wavGen = nullptr;
 AudioGeneratorOpus *opusGen = nullptr;
+AudioGeneratorFLAC *flacGen = nullptr;
 AudioFileSource *fileSrc = nullptr;
 AudioFileSourceID3 *id3Src = nullptr;
 AudioFileSourceM4A *m4aSrc = nullptr;

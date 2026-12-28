@@ -1418,7 +1418,12 @@ void drawDebug() {
       row(5, "WIFI", "OFFLINE");
     }
   } else {
-    row(3, "CODEC", mp3 ? "MP3" : (aac ? "AAC/M4A" : "--"));
+    row(3, "CODEC", mp3       ? "MP3"
+                       : aac     ? "AAC/M4A"
+                       : flacGen ? "FLAC"
+                       : opusGen ? "OPUS"
+                       : wavGen  ? "WAV"
+                                 : "--");
     String st = isPlaying ? "PLAY" : (isPaused ? "PAUSE" : "STOP");
     row(4, "STATE", st);
     int n = (int)items.size();
