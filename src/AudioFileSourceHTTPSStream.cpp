@@ -148,7 +148,7 @@ retry:
         if (avail <= 0) {
           if (nonBlock)
             return 0;
-          if (millis() - waitStart >= 500)
+          if (millis() - waitStart >= 150)
             return 0;
           delay(1);
           continue;
@@ -168,7 +168,7 @@ retry:
         if (avail <= 0) {
           if (nonBlock)
             return 0;
-          if (millis() - waitStart >= 500)
+          if (millis() - waitStart >= 150)
             return 0;
           delay(1);
           continue;
@@ -191,7 +191,7 @@ retry:
 
   if (!nonBlock) {
     int start = millis();
-    while ((stream->available() < (int)len) && (millis() - start < 500)) {
+    while ((stream->available() < (int)len) && (millis() - start < 150)) {
       delay(1);
     }
   }
