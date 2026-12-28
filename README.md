@@ -2,7 +2,7 @@
 
 An audio player and web radio for the **Cardputer ADV**. 
 
-This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into an organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, a blocky UI with fullscreen player, and more stable AAC radio stream playback.
+Fork of MarcoRR's **BrokenSignal**, rebuilt as a PlatformIO project. Plays MP3/M4A/WAV/Opus/FLAC with rewind, streams MP3/AAC radio over HTTP/HTTPS with auto-reconnect, and adds a fullscreen player, settings menu and USB disk mode. Also carries many fixes over the original: HTTPS streams, ICY metadata stripping, a radio ring buffer with auto-reconnect, faster SD access, a custom M4A demuxer and assorted playback stability improvements.
 
 > ⚠️ **Status:** `v1.3.0-rc1` prerelease — adds WAV, Opus and FLAC playback with rewind. More device testing pending; `v1.2.0` remains the latest stable.
 
