@@ -9,6 +9,9 @@
 #include <SPI.h>
 #include <WiFi.h>
 
+// Opus/FLAC decoders need more than the Arduino loop task's default 8 KB stack.
+SET_LOOP_TASK_STACK_SIZE(24 * 1024);
+
 void setup() {
   Serial.begin(115200);
 
@@ -24,8 +27,7 @@ void setup() {
   drawSplash("> SCANNING /MUSIC/...");
 
   SPI.begin(SD_CLK, SD_MISO, SD_MOSI, SD_CS);
-  SPI.setFrequency(25000000); // 25mhz
-  if (!SD.begin(SD_CS)) {
+  if (!SD.begin(SD_CS, SPI, 25000000)) {
     drawSplash("> SD CARD ERROR - REBOOT");
     M5Cardputer.Display.setTextDatum(middle_center);
     M5Cardputer.Display.setTextColor(rgb(255, 45, 120));

@@ -4,7 +4,7 @@ An audio player and web radio for the **Cardputer ADV**.
 
 This project is a fork of the original **BrokenSignal** by MarcoRR, refactored from Arduino IDE `.ino` sketches into an organized **PlatformIO** project. It adds a settings menu, adjustable rewind steps, WiFi power-saving settings, screen brightness options, a live debug overlay, USB disk mode, a blocky UI with fullscreen player, and more stable AAC radio stream playback.
 
-> ⚠️ **Status:** Stable release. All features work as intended; future changes will be small and focused on stability.
+> ⚠️ **Status:** `v1.3.0-rc1` prerelease — adds WAV, Opus and FLAC playback with rewind. More device testing pending; `v1.2.0` remains the latest stable.
 
 <img src="./images/BS-NEXT.png" width="400" alt="BrokenSignal NEXT boot splash">
 
@@ -17,6 +17,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 - **Blocky UI + fullscreen player**: Sharp, flat look across music, radio, WiFi and USB, plus a fullscreen player (`F`, `;`/`.` tracks, `DEL` exits).
 - **Debug overlay** (press `D`): Monitor live diagnostics such as available heap space, min-heap, active codec, network buffer fill level, RSSI, system uptime.
 - **HTTPS and robust AAC support**: Integrates a custom stream wrapper that enables HTTPS streaming and improves AAC stream decoding stability. Includes a Force AAC toggle (press `I`) to handle streams that do not broadcast correct MIME-type headers.
+- **More formats (`v1.3.0-rc1`)**: Plays `.wav`, `.opus` and `.flac` with rewind alongside MP3/M4A.
 - **PlatformIO transition**: Migrated the codebase to a PlatformIO project with a standard `platformio.ini` environment for easier building and dependency management.
 
 ---
@@ -24,7 +25,7 @@ This project is a fork of the original **BrokenSignal** by MarcoRR, refactored f
 ## Features
 
 - **Help overlay**: Press `H` at any time to open a context-aware help screen for your current mode.
-- **MP3 and M4A (AAC-LC) playback**: Plays native iTunes M4A files using a custom MP4 container demuxer, removing the need to convert your library beforehand.
+- **MP3, M4A (AAC-LC), WAV, Opus and FLAC playback**: Plays native iTunes M4A files using a custom MP4 container demuxer, plus WAV, Opus and FLAC with rewind, removing the need to convert your library beforehand.
 - **Web radio streaming**: Press `W` to jump to radio mode and stream your favorite web stations (MP3/AAC) over WiFi.
 - **USB disk mode**: Press `U` to share the SD card with a PC over USB-C, drop files on it, eject and go back to playing.
 - **Folder navigation**: Browse nested directories under `/Music/` with lazy-loading directory scans to ensure quick startups.
@@ -140,6 +141,9 @@ SD/
 └── Music/
     ├── track.mp3
     ├── track.m4a
+    ├── track.flac
+    ├── track.wav
+    ├── track.opus
     ├── settings.cfg           ← theme, volume, repeat, shuffle, seek, powersave, brightness, auto screen-off (auto-created)
     ├── _radio/
     │   ├── webradio.cfg       ← saved station list (auto-created)
