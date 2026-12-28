@@ -27,8 +27,7 @@ void setup() {
   drawSplash("> SCANNING /MUSIC/...");
 
   SPI.begin(SD_CLK, SD_MISO, SD_MOSI, SD_CS);
-  SPI.setFrequency(25000000); // 25mhz
-  if (!SD.begin(SD_CS)) {
+  if (!SD.begin(SD_CS, SPI, 25000000)) {
     drawSplash("> SD CARD ERROR - REBOOT");
     M5Cardputer.Display.setTextDatum(middle_center);
     M5Cardputer.Display.setTextColor(rgb(255, 45, 120));
