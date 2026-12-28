@@ -254,13 +254,13 @@ void stopRadioStream() {
 static unsigned long radioStallMs = 0;
 static uint8_t radioAutoTries = 0;
 
-static void radioStreamLost() {
+static void radioStreamLost(const char *msg = "STREAM LOST") {
   int oldPlaying = radioPlaying;
   stopRadioStream();
   radioStallMs = 0;
   radioAutoTries = 0;
-  showHdrMsg("STREAM LOST");
-  RDBG("[RADIO] STREAM LOST\n");
+  showHdrMsg(msg);
+  RDBG("[RADIO] %s\n", msg);
   if (oldPlaying >= 0)
     drawRadioRow(oldPlaying);
   drawRadioHeader();
@@ -308,6 +308,17 @@ void pumpRadioAudio() {
   if (millis() - radioStallMs < 3000)
     return;
   radioStallMs = 0;
+
+  if (WiFi.status() != WL_CONNECTED) {
+    if (radioAutoTries < 2) {
+      radioAutoTries++;
+      showHdrMsg("NO WIFI...");
+      RDBG("[RADIO] stall, wifi down, wait %d\n", radioAutoTries);
+    } else {
+      radioStreamLost("NO WIFI");
+    }
+    return;
+  }
 
   if (radioAutoTries >= 2) {
     radioStreamLost();
@@ -375,6 +386,7 @@ bool connectWifi(const String &ssid, const String &pass) {
   drawConnScreen(0);
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(ssid.c_str(), pass.c_str());
 
   unsigned long t = millis();
@@ -765,6 +777,7 @@ void enterWebRadioMode() {
   if (WiFi.status() == WL_CONNECTED) {
     wifiConnected = true;
     wifiSSID = WiFi.SSID();
+    WiFi.setAutoReconnect(true);
     drawRadioAll();
     return;
   }
